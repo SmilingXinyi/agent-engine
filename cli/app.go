@@ -25,11 +25,15 @@ func (writer *lockedWriter) Write(content []byte) (int, error) {
 	return writer.writer.Write(content)
 }
 
+// version is set by the release build from the CLI tag.
+var version = "dev"
+
 const usage = `Usage:
   agent-engine init [directory]
   agent-engine configure [directory]
   agent-engine chat [-c] [--approval writes|all|auto] [--verbose] [directory]
   agent-engine -c [directory]
+  agent-engine --version
   agent-engine help [command]
 
 init creates YAML templates. configure proposes project-specific configuration.
@@ -56,6 +60,12 @@ func Run(ctx context.Context, args []string, options cliprot.Options) error {
 		return err
 	case "-c":
 		args = append([]string{"chat"}, args...)
+	case "--version":
+		if len(args) != 1 {
+			return errors.New("--version does not accept arguments")
+		}
+		_, err := fmt.Fprintln(output, version)
+		return err
 	}
 	command := args[0]
 	if command != "init" && command != "chat" && command != "configure" {

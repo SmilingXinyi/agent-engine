@@ -38,6 +38,7 @@ agent-engine chat
 
 | 命令 | 用途 |
 | --- | --- |
+| `agent-engine --version` | 显示 CLI 版本号 |
 | `agent-engine help chat` | 查看子命令参数 |
 | `agent-engine chat [目录]` | 打开工作区并恢复上下文，等待新输入 |
 | `agent-engine -c [目录]` | 回显历史消息和工具摘要，再继续对话。也可用 `chat -c` |
@@ -125,6 +126,8 @@ sh cli/scripts/install_test.sh
 ## 发布流程
 
 `cli/v*` 标签触发 macOS 和 Linux 上的竞态与冒烟测试，随后构建四种架构归档，发布二进制、`SHA256SUMS` 和安装脚本。公开 SDK 使用 `ai-sdk/v*` 标签。已有 CLI 标签可通过 Actions 手动发布，工作流检出指定标签进行构建。带 `-rc.1` 等后缀的版本发布为预发行版。 [发布工作流](../.github/workflows/cli-release.yml)
+
+发布版显示标签去掉 `cli/` 后的版本号，例如 `cli/v1.2.3-rc.1` 对应 `v1.2.3-rc.1`。直接运行上面的 `go build` 命令会得到显示 `dev` 的二进制。
 
 从仓库根目录复用打包脚本。
 
