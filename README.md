@@ -46,7 +46,7 @@ Run `agent-engine configure` before chatting to review and apply project-specifi
 
 ## Development and releases
 
-Use Go 1.25.0 or later. Build the CLI or run the workspace suite from the repository root. Run `go work sync` when synchronizing changes to module dependencies. [Coding guidelines](./AGENTS.md)
+Use Go 1.26.10 or later. Build the CLI or run the workspace suite from the repository root. Run `go work sync` when synchronizing changes to module dependencies. [Coding guidelines](./AGENTS.md)
 
 ```sh
 go build -o /tmp/agent-engine ./cli/cmd/agent-engine

@@ -127,10 +127,11 @@ func TestTerminalMultilineHistoryAndStateRestore(t *testing.T) {
 		t.Fatal("real TTY did not select Bubbline")
 	}
 	first := terminalRead(t, input, t.Context(), "first> ", true)
-	transcript.wait(t, "first> ")
-	typeKeys(t, master, "第一行\x0a第二行\x1b\rthird\r")
+	transcript.wait(t, "first>")
+	// Ctrl+J, Ctrl+O and Alt+Enter must have no effect before Shift+Enter.
+	typeKeys(t, master, "第一行\x0a\x0f\x1b\r\x1b[13;2u第二行\x1b[13;2uthird\x1b[13;2ufourth\r")
 	line := readResult(t, first)
-	want := "第一行\n第二行\nthird"
+	want := "第一行\n第二行\nthird\nfourth"
 	if line.err != nil || line.text != want {
 		t.Fatalf("input=%q err=%v", line.text, line.err)
 	}
@@ -143,15 +144,22 @@ func TestTerminalMultilineHistoryAndStateRestore(t *testing.T) {
 		aiprot.TextMessage(aiprot.RoleAssistant, "must not appear in input history"),
 	})
 	history := terminalRead(t, input, t.Context(), "history> ", true)
-	transcript.wait(t, "history> ")
+	transcript.wait(t, "history>")
 	typeKeys(t, master, "\x1b[A\r")
 	line = readResult(t, history)
 	if line.err != nil || line.text != want {
 		t.Fatalf("history=%q err=%v", line.text, line.err)
 	}
+	search := terminalRead(t, input, t.Context(), "search> ", true)
+	transcript.wait(t, "search>")
+	typeKeys(t, master, "\x12fourth\r\r")
+	line = readResult(t, search)
+	if line.err != nil || line.text != want {
+		t.Fatalf("history search=%q err=%v", line.text, line.err)
+	}
 	input.SetHistory(nil)
 	empty := terminalRead(t, input, t.Context(), "reset> ", true)
-	transcript.wait(t, "reset> ")
+	transcript.wait(t, "reset>")
 	typeKeys(t, master, "\x1b[A\r")
 	line = readResult(t, empty)
 	if line.err != nil || line.text != "" {
@@ -169,7 +177,7 @@ func TestTerminalCancellationDoesNotConsumeNextPrompt(t *testing.T) {
 	t.Cleanup(input.Close)
 	ctx, cancel := context.WithCancel(t.Context())
 	first := terminalRead(t, input, ctx, "cancel> ", true)
-	transcript.wait(t, "cancel> ")
+	transcript.wait(t, "cancel>")
 	cancel()
 	if line := readResult(t, first); !errors.Is(line.err, context.Canceled) {
 		t.Fatal(line.err)
@@ -179,7 +187,7 @@ func TestTerminalCancellationDoesNotConsumeNextPrompt(t *testing.T) {
 		t.Fatal("cancel left the terminal in raw mode", err)
 	}
 	next := terminalRead(t, input, t.Context(), "next> ", true)
-	transcript.wait(t, "next> ")
+	transcript.wait(t, "next>")
 	typeKeys(t, master, "next prompt\r")
 	if line := readResult(t, next); line.err != nil || line.text != "next prompt" {
 		t.Fatalf("next=%+v", line)
@@ -191,7 +199,7 @@ func TestTerminalBracketedPasteWaitsForSubmission(t *testing.T) {
 	input := newChatInput(slave, slave)
 	t.Cleanup(input.Close)
 	result := terminalRead(t, input, t.Context(), "paste> ", true)
-	transcript.wait(t, "paste> ")
+	transcript.wait(t, "paste>")
 	typeKeys(t, master, "\x1b[200~first\n/exit\nlast pasted line\x1b[201~")
 	transcript.wait(t, "last pasted line")
 	select {
@@ -217,7 +225,7 @@ func TestTerminalConfirmationHasNoHistoryAndInterruptsPartialAnswer(t *testing.T
 		confirmed = decision.Approved
 		result <- err
 	}()
-	transcript.wait(t, "Approve [y/N]: ")
+	transcript.wait(t, "Approve [y/N]:")
 	typeKeys(t, master, "\x1b[A\r")
 	select {
 	case err := <-result:
@@ -228,8 +236,8 @@ func TestTerminalConfirmationHasNoHistoryAndInterruptsPartialAnswer(t *testing.T
 		t.Fatal("confirmation stuck")
 	}
 	next := terminalRead(t, input, t.Context(), "partial> ", false)
-	transcript.wait(t, "partial> ")
-	typeKeys(t, master, "y\x03")
+	transcript.wait(t, "partial>")
+	typeKeys(t, master, "y\x1b[13;2u\x03")
 	if line := readResult(t, next); !errors.Is(line.err, bubbline.ErrInterrupted) {
 		t.Fatalf("partial answer was not cancelled: %+v", line)
 	}
@@ -240,19 +248,19 @@ func TestTerminalDraftInterruptAndEOF(t *testing.T) {
 	input := newChatInput(slave, slave)
 	t.Cleanup(input.Close)
 	draft := terminalRead(t, input, t.Context(), "draft> ", true)
-	transcript.wait(t, "draft> ")
+	transcript.wait(t, "draft>")
 	typeKeys(t, master, "discard this\x03kept\r")
 	if line := readResult(t, draft); line.err != nil || line.text != "kept" {
 		t.Fatalf("draft=%+v", line)
 	}
 	exit := terminalRead(t, input, t.Context(), "exit> ", true)
-	transcript.wait(t, "exit> ")
+	transcript.wait(t, "exit>")
 	typeKeys(t, master, "\x03")
 	if line := readResult(t, exit); !errors.Is(line.err, bubbline.ErrInterrupted) {
 		t.Fatal(line.err)
 	}
 	eof := terminalRead(t, input, t.Context(), "eof> ", true)
-	transcript.wait(t, "eof> ")
+	transcript.wait(t, "eof>")
 	typeKeys(t, master, "\x04")
 	if line := readResult(t, eof); !errors.Is(line.err, io.EOF) {
 		t.Fatal(line.err)
@@ -273,8 +281,9 @@ func TestTTYChatPreservesMultilineThroughAgentAndReopen(t *testing.T) {
 	})}
 	finished := make(chan error, 1)
 	go func() { finished <- chat(t.Context(), root, options, slave, &lockedWriter{writer: slave}, nil) }()
-	transcript.wait(t, "> ")
-	typeKeys(t, master, "/a/project/file\x0aplease inspect\r")
+	transcript.wait(t, "\x1b[>1u")
+	transcript.wait(t, ">\r\n")
+	typeKeys(t, master, "/a/project/file\x1b[13;2uplease inspect\r")
 	transcript.wait(t, "[run] model reply ended")
 	// Wait for the next editor to enter raw mode before sending /exit.
 	timer := time.NewTimer(5 * time.Second)

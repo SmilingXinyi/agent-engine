@@ -44,7 +44,7 @@ jobs:
           ref: ${{ env.RELEASE_TAG }}
       - uses: actions/setup-go@v6
         with:
-          go-version: '1.25.x'
+          go-version: '1.26.x'
           cache-dependency-path: '**/go.sum'
       - name: Test the Go workspace with the race detector
         run: go test -race ./compression/... ./agent/... ./agent-skill/... ./ai-sdk/... ./ai-tool-loop/... ./ai-tools/... ./mcp-runtime/... ./workspace/... ./cli/...
@@ -78,7 +78,7 @@ jobs:
           ref: ${{ env.RELEASE_TAG }}
       - uses: actions/setup-go@v6
         with:
-          go-version: '1.25.x'
+          go-version: '1.26.x'
           cache-dependency-path: '**/go.sum'
       - name: Build and package the standalone CLI
         shell: bash

@@ -12,7 +12,7 @@ curl -fsSL https://github.com/SmilingXinyi/agent-engine/releases/latest/download
 
 安装脚本从最新稳定版下载对应架构的归档，验证 `SHA256SUMS` 后安装到 `~/.local/bin`。自定义路径时，把管道右侧改为 `sh -s -- --install-dir "$HOME/bin"`。也可以下载 `agent-engine-cli_<版本>_<系统>_<架构>.tar.gz`，校验后解压运行其中的 `agent-engine`。 [GitHub Releases](https://github.com/SmilingXinyi/agent-engine/releases)
 
-稳定版需提供 `install.sh`。从源码使用当前分支时，在仓库根目录用 Go 1.25.0 或更新版本构建，再用 `/tmp/agent-engine` 执行下文的命令。
+稳定版需提供 `install.sh`。从源码使用当前分支时，在仓库根目录用 Go 1.26.10 或更新版本构建，再用 `/tmp/agent-engine` 执行下文的命令。
 
 ```sh
 go build -o /tmp/agent-engine ./cli/cmd/agent-engine
@@ -58,13 +58,13 @@ agent-engine chat
 | 按键 | 用途 |
 | --- | --- |
 | Enter | 提交整段输入 |
-| Ctrl+J / Ctrl+O / Alt+Enter | 插入换行 |
+| Shift+Enter | 插入换行，终端需要能区分此组合键和 Enter |
 | ↑ / ↓ | 跨行移动，在输入边界召回历史 |
 | Ctrl+R | 搜索历史。第一次 Enter 取回，第二次提交 |
 | Ctrl+C | 清空草稿。输入为空时退出。运行中取消当前轮，再按一次请求退出 |
 | Ctrl+D | 空行时结束输入，其他位置按编辑器规则删除字符 |
 
-交互编辑支持中文和多行粘贴。Shift+Enter 取决于终端的按键映射。确认提示使用独立编辑器，回答不会进入输入历史。审批中的 Ctrl+C 中断当前执行。管道、文件重定向和 `TERM=dumb` 使用逐行输入。
+交互编辑支持中文和多行粘贴。确认提示使用独立编辑器，回答不会进入输入历史。审批中的 Ctrl+C 中断当前执行。管道、文件重定向和 `TERM=dumb` 使用逐行输入。
 
 </details>
 
