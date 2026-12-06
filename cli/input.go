@@ -11,11 +11,10 @@ import (
 	"sync"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
 	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
-	"github.com/charmbracelet/bubbles/key"
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/term"
 	"github.com/knz/bubbline"
 )
@@ -70,27 +69,6 @@ type terminalWriter struct {
 
 func (writer terminalWriter) Write(content []byte) (int, error) { return writer.writer.Write(content) }
 
-func newEditor(multiline bool) *bubbline.Editor {
-	editor := bubbline.New()
-	editor.Prompt = "> "
-	editor.NextPrompt = "· "
-	editor.MaxHeight = 12
-	editor.KeyMap.AlwaysComplete.Unbind()
-	editor.KeyMap.AlwaysNewline.Unbind()
-	if multiline {
-		editor.KeyMap.AlwaysNewline = key.NewBinding(
-			key.WithKeys("ctrl+j", "ctrl+o", "alt+enter", "alt+\r"),
-			key.WithHelp("C-j/M-enter", "newline"),
-		)
-	}
-	// Do not enable editor-launched processes or suspend the entire agent
-	// process group. Run cancellation remains owned by the CLI.
-	editor.KeyMap.SignalQuit.Unbind()
-	editor.KeyMap.SignalTTYStop.Unbind()
-	editor.Reset()
-	return editor
-}
-
 func (input *chatInput) SetHistory(messages []aiprot.Message) {
 	if input.editor == nil {
 		return
@@ -135,25 +113,12 @@ func (input *chatInput) Read(ctx context.Context, prompt string, multiline bool)
 	editor.Reset()
 	model := &promptModel{Editor: editor, confirmation: !multiline}
 	program := tea.NewProgram(model,
+		tea.WithContext(ctx),
 		tea.WithInput(input.reader),
 		tea.WithOutput(terminalWriter{File: input.terminalOutput, writer: input.output}),
 		tea.WithoutSignalHandler(),
 	)
-	// Context cancellation must quit gracefully: Bubble Tea's forced shutdown
-	// closes its cancel reader without joining the input loop on Linux.
-	finished := make(chan struct{})
-	watcherDone := make(chan struct{})
-	go func() {
-		defer close(watcherDone)
-		select {
-		case <-ctx.Done():
-			program.Quit()
-		case <-finished:
-		}
-	}()
 	_, err := program.Run()
-	close(finished)
-	<-watcherDone
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
@@ -161,22 +126,6 @@ func (input *chatInput) Read(ctx context.Context, prompt string, multiline bool)
 		return "", err
 	}
 	return editor.Value(), editor.Err
-}
-
-// Confirmation Ctrl+C always interrupts, even after typing a partial answer.
-// Conversation Ctrl+C uses Bubbline's clear-draft / interrupt-empty behavior.
-type promptModel struct {
-	*bubbline.Editor
-	confirmation bool
-}
-
-func (model *promptModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
-	if keyMessage, ok := message.(tea.KeyMsg); ok && model.confirmation && keyMessage.Type == tea.KeyCtrlC {
-		model.Err = bubbline.ErrInterrupted
-		return model, tea.Quit
-	}
-	_, command := model.Editor.Update(message)
-	return model, command
 }
 
 func (input *chatInput) Close() {
@@ -277,7 +226,7 @@ func terminalQuestion(input *chatInput, output io.Writer, display *runDisplay) t
 }
 
 // One reader owns plain input, including confirmations. No plain reader is
-// started for a TTY because Bubbline must be its only reader.
+// started for a TTY because Bubble Tea must be its only reader.
 func readLines(input io.Reader, done <-chan struct{}) <-chan inputLine {
 	lines := make(chan inputLine)
 	go func() {

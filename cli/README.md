@@ -12,7 +12,7 @@ curl -fsSL https://github.com/SmilingXinyi/agent-engine/releases/latest/download
 
 The installer selects an archive from the latest stable release, verifies it against `SHA256SUMS`, and installs to `~/.local/bin`. For a custom destination, use `sh -s -- --install-dir "$HOME/bin"` after the pipe. For manual installation, download the matching `agent-engine-cli_<version>_<os>_<arch>.tar.gz`, verify the checksum, and extract the binary. [GitHub Releases](https://github.com/SmilingXinyi/agent-engine/releases)
 
-The stable release must include `install.sh`. To run the current checkout, build from the repository root with Go 1.25.0 or later, then use `/tmp/agent-engine` in the examples below.
+The stable release must include `install.sh`. To run the current checkout, build from the repository root with Go 1.26.10 or later, then use `/tmp/agent-engine` in the examples below.
 
 ```sh
 go build -o /tmp/agent-engine ./cli/cmd/agent-engine
@@ -58,13 +58,13 @@ Commands default to the current directory. Place options before the directory ar
 | Keys | Action |
 | --- | --- |
 | Enter | Submit the full input |
-| Ctrl+J / Ctrl+O / Alt+Enter | Insert a newline |
+| Shift+Enter | Insert a newline in terminals that distinguish it from Enter |
 | ↑ / ↓ | Move across lines or recall history at input boundaries |
 | Ctrl+R | Search history. Press Enter once to recall and again to submit |
 | Ctrl+C | Clear the draft or exit on empty input. During a turn, cancel it and press again to request exit |
 | Ctrl+D | Finish input on an empty line or delete a character while editing |
 
-The terminal editor supports Unicode and multiline paste. Shift+Enter depends on terminal key mapping. Approval prompts use a separate editor and keep answers out of recall history. Ctrl+C during approval interrupts the active execution. Pipes, file redirection, and `TERM=dumb` use line-by-line input.
+The terminal editor supports Unicode and multiline paste. Approval prompts use a separate editor and keep answers out of recall history. Ctrl+C during approval interrupts the active execution. Pipes, file redirection, and `TERM=dumb` use line-by-line input.
 
 </details>
 

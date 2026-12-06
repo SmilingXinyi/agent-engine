@@ -75,7 +75,7 @@ func chat(ctx context.Context, directory string, options protocol.OpenOptions, i
 		replayHistory(output, instance.History())
 	}
 	if prompts.editor != nil {
-		fmt.Fprintln(output, "Enter: send | Ctrl+J / Alt+Enter: newline | Up/Down / Ctrl+R: history")
+		fmt.Fprintln(output, "Enter: send | Shift+Enter: newline | Up/Down / Ctrl+R: history")
 	}
 	for {
 		prompts.SetHistory(instance.History())
@@ -95,7 +95,7 @@ func chat(ctx context.Context, directory string, options protocol.OpenOptions, i
 		case "/help":
 			fmt.Fprintln(output, "/help show commands · /history show JSON · /reset clear context · /exit close workspace")
 			if prompts.editor != nil {
-				fmt.Fprintln(output, "Enter: send; Ctrl+J / Ctrl+O / Alt+Enter: newline; Up/Down: edit/history; Ctrl+R: history search; Ctrl+C: clear draft, exit when empty; Ctrl+D: EOF on an empty line.")
+				fmt.Fprintln(output, "Enter: send | Shift+Enter: newline on supported terminals | Up/Down: edit/history | Ctrl+R: history search | Ctrl+C: clear draft or exit when empty | Ctrl+D: EOF on an empty line")
 			}
 			continue
 		case "/history":

@@ -68,7 +68,7 @@ MCP 图片等非文本结果目前仍序列化为 JSON 文本。这与旧实现�
 
 ## 开发与发布
 
-使用 Go 1.25.0 或更新版本。从仓库根目录构建 CLI，或运行全工作区测试。更新模块依赖后可用 `go work sync` 同步。 [开发规范](./AGENTS.md)
+使用 Go 1.26.10 或更新版本。从仓库根目录构建 CLI，或运行全工作区测试。更新模块依赖后可用 `go work sync` 同步。 [开发规范](./AGENTS.md)
 
 ```sh
 go build -o /tmp/agent-engine ./cli/cmd/agent-engine
