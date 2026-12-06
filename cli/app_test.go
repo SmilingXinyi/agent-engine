@@ -66,6 +66,29 @@ func TestInitAndArgumentErrors(t *testing.T) {
 	}
 }
 
+func TestVersionCommand(t *testing.T) {
+	var output bytes.Buffer
+	options := cliprot.Options{Input: io.NopCloser(strings.NewReader("")), Output: &output}
+	if err := Run(t.Context(), []string{"--version"}, options); err != nil {
+		t.Fatal(err)
+	}
+	if output.String() != version+"\n" {
+		t.Fatalf("--version printed %q, want %q", output.String(), version+"\n")
+	}
+	for _, args := range [][]string{{"version"}, {"--version", "extra"}} {
+		if err := Run(t.Context(), args, options); err == nil {
+			t.Fatalf("accepted %v", args)
+		}
+	}
+	output.Reset()
+	if err := Run(t.Context(), []string{"help"}, options); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), "agent-engine --version") {
+		t.Fatal(output.String())
+	}
+}
+
 func TestChatConfirmationHistoryAndReset(t *testing.T) {
 	root := project(t)
 	requests := 0

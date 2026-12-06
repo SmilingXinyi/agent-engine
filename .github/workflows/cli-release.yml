@@ -54,7 +54,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          go build -o "$RUNNER_TEMP/agent-engine" ./cli/cmd/agent-engine
+          version="${RELEASE_TAG#cli/}"
+          archive="$(bash cli/scripts/package-release.sh "$(go env GOOS)" "$(go env GOARCH)" "$version" "$RUNNER_TEMP")"
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          actual_version="$("$RUNNER_TEMP/agent-engine" --version)"
+          if [[ "$actual_version" != "$version" ]]; then
+            echo "Expected CLI version $version, got $actual_version" >&2
+            exit 1
+          fi
           mkdir -p "$RUNNER_TEMP/smoke-project"
           "$RUNNER_TEMP/agent-engine" help
           "$RUNNER_TEMP/agent-engine" init "$RUNNER_TEMP/smoke-project"

@@ -38,6 +38,7 @@ agent-engine chat
 
 | Command | Purpose |
 | --- | --- |
+| `agent-engine --version` | Print the CLI version |
 | `agent-engine help chat` | See command options |
 | `agent-engine chat [directory]` | Open the workspace, restore context, and wait for input |
 | `agent-engine -c [directory]` | Display saved messages and tool summaries before chatting. Also available as `chat -c` |
@@ -125,6 +126,8 @@ For embedding, call `cli.Run(ctx, args, cliprot.Options{Input: input, Output: ou
 ## Publishing
 
 A `cli/v*` tag triggers race and smoke tests on macOS and Linux, then publishes the four platform archives, `SHA256SUMS`, and the installer. Public SDK releases use `ai-sdk/v*` tags. Use the manual workflow to publish an existing CLI tag from that tag's source. Suffixes such as `-rc.1` produce prereleases. [Release workflow](../.github/workflows/cli-release.yml)
+
+Release builds print the tag with the `cli/` prefix removed. For example, `cli/v1.2.3-rc.1` prints `v1.2.3-rc.1`. Binaries built with the plain `go build` command above print `dev`.
 
 Run the packaging script from the repository root to build an archive locally.
 
