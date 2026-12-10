@@ -192,9 +192,32 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 	return workspace, nil
 }
 
-// Execute serializes one user turn through the existing Agent. Concurrent
-// Execute/Reset calls fail; Close cancels a running turn and waits for cleanup.
-func (workspace *Workspace) Execute(ctx context.Context, prompt string) (result loopprot.Result, err error) {
+// LoopMode returns the initial mode from the workspace configuration snapshot.
+func (workspace *Workspace) LoopMode() protocol.LoopMode { return workspace.config.LoopMode }
+
+// Execute runs one user turn using the configured loop mode.
+func (workspace *Workspace) Execute(ctx context.Context, prompt string) (loopprot.Result, error) {
+	return workspace.ExecuteTurn(ctx, prompt, protocol.TurnOptions{})
+}
+
+// ExecuteTurn runs one user turn with explicit options. Concurrent executions
+// and Reset calls fail. Close cancels a running turn and waits for cleanup.
+func (workspace *Workspace) ExecuteTurn(ctx context.Context, prompt string, options protocol.TurnOptions) (result loopprot.Result, err error) {
+	if options.Steering != nil {
+		defer options.Steering.Abandon()
+	}
+	if err := options.Mode.Validate(); err != nil {
+		return result, err
+	}
+	if options.Mode == "" {
+		options.Mode = workspace.LoopMode()
+	}
+	if options.Mode == protocol.LoopSingle && options.Steering != nil {
+		return result, fmt.Errorf("steering requires dual loop mode")
+	}
+	if options.Mode == protocol.LoopDual && options.Steering == nil {
+		options.Steering = new(loopprot.Steering)
+	}
 	workspace.mu.Lock()
 	if err := workspace.ready(); err != nil {
 		workspace.mu.Unlock()
@@ -248,6 +271,7 @@ func (workspace *Workspace) Execute(ctx context.Context, prompt string) (result 
 	}
 	hooks := workspace.options.Hooks
 	onStart, onToolStart, onToolEnd := hooks.OnRunStart, hooks.OnToolStart, hooks.OnToolEnd
+	onSteering := hooks.OnSteering
 	hooks.OnRunStart = func(ctx context.Context, info loopprot.RunStartInfo) error {
 		if err := workspace.history.append(protocol.RunStarted, info.RunID, protocol.EventData{}); err != nil {
 			return err
@@ -278,12 +302,21 @@ func (workspace *Workspace) Execute(ctx context.Context, prompt string) (result 
 		}
 		return nil
 	}
+	hooks.OnSteering = func(ctx context.Context, info loopprot.SteeringInfo) error {
+		if onSteering != nil {
+			snapshot := info.Clone()
+			if err := onSteering(ctx, snapshot); err != nil {
+				return err
+			}
+		}
+		return workspace.history.append(protocol.UserMessage, info.RunID, protocol.EventData{Message: &info.Message})
+	}
 	result, err = workspace.agent.Execute(runCtx, agentprot.Request{
 		Model: workspace.config.Model, SystemPrompt: workspace.system, History: workspace.modelHistory(), UserPrompt: prompt, Tools: tools,
 		Reasoning: workspace.config.Reasoning(), ProviderOptions: workspace.config.ProviderOptions,
 		Options: loopprot.RunOptions{
 			MaxSteps: workspace.config.MaxSteps, MaxHistoryRounds: workspace.config.MaxHistoryRounds,
-			Compression: workspace.config.Compression, ConfirmTool: workspace.confirm, Hooks: hooks,
+			Compression: workspace.config.Compression, ConfirmTool: workspace.confirm, Hooks: hooks, Steering: options.Steering,
 		},
 	})
 	if runID := workspace.history.runID(); runID != "" {

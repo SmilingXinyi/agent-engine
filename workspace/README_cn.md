@@ -30,6 +30,7 @@ baseURL: https://your-provider.example/v1
 apiType: chat_completions
 apiKeyEnv: PROJECT_API_KEY
 modelMaxRetries: 2
+loopMode: single
 maxSteps: 40
 maxHistoryRounds: 10
 timeoutSeconds: 900
@@ -40,6 +41,7 @@ timeoutSeconds: 900
 - `apiKeyEnv` 是环境变量名称，不是密钥。未指定时依次读取 `AGENT_LLM_TOKEN`、`AGENT_LLM_API_KEY`，允许无密钥。指定名称后不回退其他密钥。
 - `modelMaxRetries` 控制暂时性模型请求失败后的追加尝试次数，默认 2 次，设为 0 关闭重试。
 - `reasoningEffort` 设置模型支持的推理强度，`providerOptions` 可传供应商原生字段。
+- `loopMode` 默认为 `single`。设为 `dual` 可为每轮接入同轮引导，CLI 负责管理待执行队列。 [CLI 对话命令](../cli/README_cn.md#命令与快捷键)
 - `maxHistoryRounds` 默认 10，默认作为发送给模型的完整轮数上限。添加 `compression: {}` 可启用工具结果裁剪和旧对话摘要，启用后轮数上限作为摘要触发条件。[压缩配置](../compression/README_cn.md)
 - CLI 从进程环境读取凭据，也可由调用方自行加载。
 - 系统提示由基础 workspace 说明、`.agents/prompt.md` 原文、根目录 `AGENTS.md` 和本地 skills 元数据目录组成。不向上或递归查找其他 `AGENTS.md`；Skill 正文通过 `get_skill` 按需读取。
@@ -109,6 +111,8 @@ stdio 默认工作目录是项目根目录；相对 `dir` 和包含路径分隔�
 取消、最大步数结束和错误返回也会完成缺失的结果配对。历史与外部副作用不是同一事务，不提供恰好一次执行保证；`/reset` 也不会回滚文件或外部操作。
 
 ## Go API 与验证
+
+`Execute` 使用工作区的初始模式。调用 `ExecuteTurn(ctx, prompt, workspaceprot.TurnOptions{Mode: workspaceprot.LoopDual, Steering: steering})` 可指定单轮模式和引导句柄。为每轮创建 `new(loopprot.Steering)`，由调用方在执行期间并发调用 `Submit(text)`，结束后通过 `Unapplied()` 获取剩余消息。已交付的引导以 `user_message` 跟随完整工具批次写入同一运行的日志。
 
 ~~~go
 instance, err := workspace.Open(ctx, projectDirectory, workspaceprot.OpenOptions{

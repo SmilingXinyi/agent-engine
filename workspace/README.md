@@ -28,6 +28,7 @@ baseURL: https://your-provider.example/v1
 apiType: chat_completions
 apiKeyEnv: PROJECT_API_KEY
 modelMaxRetries: 2
+loopMode: single
 maxSteps: 40
 maxHistoryRounds: 10
 timeoutSeconds: 900
@@ -36,6 +37,8 @@ timeoutSeconds: 900
 Model fallback is `AGENT_MODEL`, then `AGENT_LLM_MODEL`; base URL falls back to `AGENT_LLM_BASE_URL`. API type is `chat_completions` by default, or `responses_api`. `apiKeyEnv` names an environment variable; absent that setting, read `AGENT_LLM_TOKEN` then `AGENT_LLM_API_KEY`. Authentication is optional. No `.env` file is automatically loaded. Zero limits use the defaults shown above; negative limits are invalid.
 
 Set `modelMaxRetries` to the number of additional attempts for a transient model request failure. The default is two, and zero disables retries. Set `reasoningEffort` for providers that accept reasoning effort or use `providerOptions` for provider-specific fields.
+
+`loopMode` defaults to `single`. Choose `dual` to support steering within a turn. The CLI owns its session queue. [CLI commands](../cli/README.md#commands-and-shortcuts)
 
 By default, `maxHistoryRounds` limits the number of complete rounds sent to the model. Add `compression: {}` to opt into trimming long tool results and summarizing older rounds when the limit is exceeded. Set `compression.contextWindow` to also trigger summaries by token occupancy. [Compression configuration](../compression/README_cn.md)
 
@@ -79,7 +82,9 @@ One OS file lock permits one process per workspace. Different projects can run s
 
 ## Go API and tests
 
-The root package exposes `Init`, `Open`, `Execute`, `History`, `Reset` and `Close`. Import public configuration and event types from `workspace/protocol`. `Execute` returns the existing loop result. `OpenOptions` accepts a Provider, approval policy/callback, loop hooks and warning callback, with no terminal dependency. An injected Provider remains caller-owned; missing approval callbacks deny protected calls.
+The root package exposes `Init`, `Open`, `Execute`, `ExecuteTurn`, `History`, `Reset` and `Close`. Import public configuration and event types from `workspace/protocol`. `Execute` uses the configured loop mode and returns the tool-loop result. `OpenOptions` accepts a Provider, approval policy/callback, loop hooks and warning callback, with no terminal dependency. An injected Provider remains caller-owned; missing approval callbacks deny protected calls.
+
+For programmatic steering, allocate a `new(loopprot.Steering)` for each turn and pass it to `ExecuteTurn(ctx, prompt, workspaceprot.TurnOptions{Mode: workspaceprot.LoopDual, Steering: steering})`. Call `Submit(text)` concurrently with execution and read `Unapplied()` after it ends. Delivered steering is recorded as `user_message` events under the same run ID after any outstanding tool results.
 
 History returns owned snapshots; while executing, a tool batch may still be pending. Concurrent Execute/Reset calls fail as busy. Idempotent, concurrency-safe Close cancels and waits for execution, then releases MCP, history and the lock. Do not synchronously call Close from execution hooks, since it waits for that execution.
 

@@ -27,6 +27,7 @@ var configTemplates = []struct{ name, content string }{
 # apiKeyEnv names an environment variable. Keep credentials in the environment.
 # apiType: chat_completions
 # reasoningEffort: medium
+# loopMode: single
 modelMaxRetries: 2
 maxSteps: 40
 maxHistoryRounds: 10
