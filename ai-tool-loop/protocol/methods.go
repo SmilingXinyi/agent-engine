@@ -1,9 +1,11 @@
 package protocol
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 )
@@ -53,8 +55,14 @@ func (request Request) modelRequest(messages []aiprot.Message) aiprot.ModelReque
 // ModelCall builds one provider request. Caller metadata is copied, then the
 // execution keys overwrite any caller values with the same names.
 func (request Request) ModelCall(messages []aiprot.Message, runID, requestID string, step int) aiprot.ModelRequest {
+	return request.ModelCallWithProtectedTail(messages, runID, requestID, step, 0)
+}
+
+// ModelCallWithProtectedTail additionally keeps the specified number of latest
+// messages when limiting conversation history for an active turn.
+func (request Request) ModelCallWithProtectedTail(messages []aiprot.Message, runID, requestID string, step, protectedTail int) aiprot.ModelRequest {
 	if request.Options.Compression == nil {
-		messages = recentRounds(messages, request.Options.MaxHistoryRounds)
+		messages = recentRounds(messages, request.Options.MaxHistoryRounds, protectedTail)
 	}
 	modelRequest := request.modelRequest(messages).Clone()
 	if modelRequest.Metadata == nil {
@@ -69,7 +77,7 @@ func (request Request) ModelCall(messages []aiprot.Message, runID, requestID str
 // Preserve complete assistant/tool batches and all system messages. Leading
 // input belongs to the next assistant reply; consecutive assistant replies are
 // separate rounds during autonomous tool execution.
-func recentRounds(messages []aiprot.Message, limit int) []aiprot.Message {
+func recentRounds(messages []aiprot.Message, limit, protectedTail int) []aiprot.Message {
 	if limit <= 0 {
 		limit = DefaultMaxHistoryRounds
 	}
@@ -90,7 +98,7 @@ func recentRounds(messages []aiprot.Message, limit int) []aiprot.Message {
 	if len(starts) <= limit {
 		return messages
 	}
-	cutoff := starts[len(starts)-limit]
+	cutoff := min(starts[len(starts)-limit], max(0, len(messages)-protectedTail))
 	retained := make([]aiprot.Message, 0, len(messages)-cutoff)
 	for index, message := range messages {
 		if index >= cutoff || message.Role == aiprot.RoleSystem {
@@ -98,6 +106,73 @@ func recentRounds(messages []aiprot.Message, limit int) []aiprot.Message {
 		}
 	}
 	return retained
+}
+
+// Submit adds a user message to the open run, preserving its original text.
+func (steering *Steering) Submit(text string) error {
+	if strings.TrimSpace(text) == "" {
+		return errors.New("steering message is required")
+	}
+	steering.mu.Lock()
+	defer steering.mu.Unlock()
+	if steering.sealed {
+		return errors.New("turn no longer accepts steering")
+	}
+	steering.pending = append(steering.pending, text)
+	return nil
+}
+
+// Unapplied returns an independent snapshot of messages awaiting delivery.
+func (steering *Steering) Unapplied() []string {
+	steering.mu.Lock()
+	defer steering.mu.Unlock()
+	return slices.Clone(steering.pending)
+}
+
+// Begin claims the handle for its only execution.
+func (steering *Steering) Begin() error {
+	steering.mu.Lock()
+	defer steering.mu.Unlock()
+	if steering.started || steering.sealed {
+		return errors.New("steering handle already used")
+	}
+	steering.started = true
+	return nil
+}
+
+// Abandon seals a handle if validation failed before an execution claimed it.
+func (steering *Steering) Abandon() {
+	steering.mu.Lock()
+	defer steering.mu.Unlock()
+	if !steering.started {
+		steering.sealed = true
+	}
+}
+
+// Seal stops submission. When onlyIfEmpty is true, pending input wins the race
+// with natural completion and the caller can continue the run.
+func (steering *Steering) Seal(onlyIfEmpty bool) bool {
+	steering.mu.Lock()
+	defer steering.mu.Unlock()
+	if onlyIfEmpty && len(steering.pending) != 0 {
+		return false
+	}
+	steering.sealed = true
+	return true
+}
+
+// Acknowledge removes the oldest message after the loop records its delivery.
+func (steering *Steering) Acknowledge() {
+	steering.mu.Lock()
+	defer steering.mu.Unlock()
+	steering.pending[0] = ""
+	steering.pending = steering.pending[1:]
+}
+
+// Clone isolates the steering message passed to hooks.
+func (info SteeringInfo) Clone() SteeringInfo {
+	info.Message = info.Message.Clone()
+	return info
 }
 
 // Clone copies mutable execution records independently of the original result.
