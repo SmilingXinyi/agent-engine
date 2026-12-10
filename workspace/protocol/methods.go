@@ -92,6 +92,9 @@ func LoadConfig(path string) (Config, error) {
 }
 
 func (config Config) Validate() error {
+	if err := config.LoopMode.Validate(); err != nil {
+		return err
+	}
 	if config.MaxSteps < 0 || config.MaxHistoryRounds < 0 || config.TimeoutSeconds < 0 || int64(config.TimeoutSeconds) > math.MaxInt64/int64(time.Second) {
 		return fmt.Errorf("workspace limits must be nonnegative and timeout must fit time.Duration")
 	}
@@ -113,8 +116,20 @@ func (config Config) Validate() error {
 	return nil
 }
 
+func (mode LoopMode) Validate() error {
+	switch mode {
+	case "", LoopSingle, LoopDual:
+		return nil
+	default:
+		return fmt.Errorf("unsupported loopMode %q (choose single or dual)", mode)
+	}
+}
+
 // WithDefaults returns a snapshot. It does not mutate process environment.
 func (config Config) WithDefaults() Config {
+	if config.LoopMode == "" {
+		config.LoopMode = LoopSingle
+	}
 	if config.Model == "" {
 		config.Model = os.Getenv("AGENT_MODEL")
 		if config.Model == "" {

@@ -21,9 +21,24 @@ const (
 	ApprovalAuto   ApprovalMode = "auto"
 )
 
+type LoopMode string
+
+const (
+	LoopSingle LoopMode = "single"
+	LoopDual   LoopMode = "dual"
+)
+
+// TurnOptions overrides the configured loop mode for one execution. Steering
+// accepts additional input only in dual mode. Use a new handle for each turn.
+type TurnOptions struct {
+	Mode     LoopMode
+	Steering *loopprot.Steering
+}
+
 // Config is a workspace-local override of process model settings. APIKeyEnv is
 // an environment variable name, never a credential. Zero limits use defaults.
 type Config struct {
+	LoopMode         LoopMode                `json:"loopMode,omitempty"`
 	Model            string                  `json:"model,omitempty"`
 	BaseURL          string                  `json:"baseURL,omitempty"`
 	APIType          string                  `json:"apiType,omitempty"`
