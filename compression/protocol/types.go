@@ -54,6 +54,9 @@ type Request struct {
 	// ProtectActiveTurn preserves the latest user prompt and the newest round.
 	// Use it immediately before an ordinary model call.
 	ProtectActiveTurn bool
+	// ProtectedTail keeps this many final messages in their original rounds.
+	// Tool output trimming still applies.
+	ProtectedTail int
 }
 
 type ContextUsage struct {

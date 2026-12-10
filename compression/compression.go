@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	"github.com/SmilingXinyi/agent-engine/compression/protocol"
@@ -47,6 +48,12 @@ func (compressor *Compressor) Compact(ctx context.Context, request protocol.Requ
 		minKeep, maxKeep = max(1, minKeep), max(1, maxKeep)
 	} else {
 		lastUser = -1
+	}
+	if request.ProtectedTail > 0 && len(starts) > 0 {
+		first := max(0, len(messages)-request.ProtectedTail)
+		round := max(0, sort.SearchInts(starts, first+1)-1)
+		minKeep = max(minKeep, len(starts)-round)
+		maxKeep = max(maxKeep, minKeep)
 	}
 	overRounds := request.MaxHistoryRounds > 0 && len(starts) > request.MaxHistoryRounds
 	overTokens := config.ContextWindow > 0 && report.After.Percent >= config.TriggerPercent

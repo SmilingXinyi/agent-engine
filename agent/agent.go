@@ -18,6 +18,9 @@ func New(client *ai.Client) *Agent { return &Agent{loop: loop.New(client)} }
 // Execute assembles system → history → user and delegates to the tool loop.
 // Configuration, including tool confirmation, is supplied by the caller.
 func (agent *Agent) Execute(ctx context.Context, request protocol.Request) (loopprot.Result, error) {
+	if request.Options.Steering != nil {
+		defer request.Options.Steering.Abandon()
+	}
 	if err := ctx.Err(); err != nil {
 		return loopprot.Result{StopReason: loopprot.StopError}, err
 	}

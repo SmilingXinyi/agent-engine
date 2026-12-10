@@ -24,6 +24,13 @@ func New(client *ai.Client) *Loop { return &Loop{client: client} }
 // runtime failures return StopError and all available partial records.
 func (loop *Loop) Run(ctx context.Context, request protocol.Request) (result protocol.Result, err error) {
 	result.StopReason = protocol.StopError
+	steering := request.Options.Steering
+	if steering != nil {
+		if err := steering.Begin(); err != nil {
+			return result, err
+		}
+		defer steering.Seal(false)
+	}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
@@ -78,6 +85,9 @@ func (loop *Loop) Run(ctx context.Context, request protocol.Request) (result pro
 	contextMessages := result.Messages
 	startedAt := time.Now()
 	defer func() {
+		if steering != nil {
+			steering.Seal(false)
+		}
 		if compressor != nil {
 			result.ContextMessages = slices.Clone(contextMessages)
 			for index := range result.ContextMessages {
@@ -102,42 +112,97 @@ func (loop *Loop) Run(ctx context.Context, request protocol.Request) (result pro
 	}); err != nil {
 		return result, err
 	}
+	contextMessages, err = loop.runSteps(ctx, request, tools, compressor, &result)
+	return result, err
+}
+
+func (loop *Loop) runSteps(ctx context.Context, request protocol.Request, tools map[string]protocol.Tool, compressor *compression.Compressor, result *protocol.Result) ([]aiprot.Message, error) {
+	contextMessages := result.Messages
+	steering := request.Options.Steering
+	activeStart := len(result.Messages)
+	if steering != nil {
+		for index := activeStart - 1; index >= 0; index-- {
+			if result.Messages[index].Role == aiprot.RoleUser {
+				activeStart = index
+				break
+			}
+		}
+	}
 	for step := 1; step <= request.Options.MaxSteps; step++ {
 		if err := ctx.Err(); err != nil {
-			return result, err
+			return contextMessages, err
+		}
+		stepMessages := contextMessages
+		var updates []aiprot.Message
+		protectedTail := 0
+		if steering != nil {
+			for _, text := range steering.Unapplied() {
+				updates = append(updates, aiprot.TextMessage(aiprot.RoleUser, text))
+			}
+			if len(updates) > 0 {
+				stepMessages = append(slices.Clone(stepMessages), updates...)
+			}
+			protectedTail = len(result.Messages) - activeStart + len(updates)
 		}
 		if compressor != nil {
 			report, compactErr := compressor.Compact(ctx, compressionprot.Request{
-				Model: request.Model, Messages: contextMessages, MaxHistoryRounds: request.Options.MaxHistoryRounds,
+				Model: request.Model, Messages: stepMessages, MaxHistoryRounds: request.Options.MaxHistoryRounds,
 				ProtectActiveTurn: true, ProviderOptions: request.ProviderOptions,
+				ProtectedTail: protectedTail,
 			})
 			result.Usage.Add(report.SummaryUsage)
 			if compactErr != nil {
-				return result, compactErr
+				return contextMessages, compactErr
 			}
-			contextMessages = report.Messages
+			stepMessages = report.Messages
 		}
 		messageStart := len(result.Messages)
-		stop, stepErr := loop.step(ctx, request, contextMessages, tools, &result, step)
+		delivered := 0
+		stop, stepErr := loop.step(ctx, request, stepMessages, tools, result, step, protectedTail, func(requestID string) error {
+			for _, message := range updates {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				if err := notify(ctx, "steering", request.Options.Hooks.OnSteering, protocol.SteeringInfo{
+					RunID: result.RunID, Step: step, RequestID: requestID, Message: message,
+				}); err != nil {
+					return err
+				}
+				result.Messages = append(result.Messages, message)
+				steering.Acknowledge()
+				delivered++
+			}
+			return nil
+		})
 		if compressor == nil {
 			contextMessages = result.Messages
-		} else if stepErr == nil && result.StopReason != protocol.StopMaxSteps {
-			contextMessages = append(contextMessages, result.Messages[messageStart:]...)
+		} else {
+			contextMessages = stepMessages[:len(stepMessages)-len(updates)+delivered]
+			if stepErr == nil && result.StopReason != protocol.StopMaxSteps {
+				contextMessages = append(contextMessages, result.Messages[messageStart+delivered:]...)
+			}
 		}
-		if stepErr != nil || stop {
-			return result, stepErr
+		if stepErr != nil {
+			return contextMessages, stepErr
+		}
+		if stop {
+			if steering == nil || result.StopReason != protocol.StopNatural || steering.Seal(true) {
+				return contextMessages, nil
+			}
+			// Accepted steering keeps the current turn alive within its step budget.
+			result.StopReason = protocol.StopError
 		}
 	}
 	result.StopReason = protocol.StopMaxSteps
-	return result, nil
+	return contextMessages, nil
 }
 
-func (loop *Loop) step(ctx context.Context, request protocol.Request, messages []aiprot.Message, tools map[string]protocol.Tool, result *protocol.Result, step int) (stop bool, err error) {
+func (loop *Loop) step(ctx context.Context, request protocol.Request, messages []aiprot.Message, tools map[string]protocol.Tool, result *protocol.Result, step, protectedTail int, deliver func(string) error) (stop bool, err error) {
 	requestID, err := newID("req")
 	if err != nil {
 		return true, err
 	}
-	modelRequest := request.ModelCall(messages, result.RunID, requestID, step)
+	modelRequest := request.ModelCallWithProtectedTail(messages, result.RunID, requestID, step, protectedTail)
 	index := len(result.Steps)
 	result.Steps = append(result.Steps, protocol.StepResult{Step: step, RequestID: requestID, StartedAt: time.Now()})
 	toolStart := len(result.ToolCalls)
@@ -160,6 +225,9 @@ func (loop *Loop) step(ctx context.Context, request protocol.Request, messages [
 		return true, err
 	}
 	if err = ctx.Err(); err != nil {
+		return true, err
+	}
+	if err = deliver(requestID); err != nil {
 		return true, err
 	}
 	// Client.Generate snapshots its input before invoking the provider.

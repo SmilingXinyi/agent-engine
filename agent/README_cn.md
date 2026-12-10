@@ -64,6 +64,8 @@ func main() {
 
 `Options.Hooks` 支持运行、每步及工具的开始/结束回调；返回错误可停止循环。回调接收独立数据快照。详见 [`ai-tool-loop`](../ai-tool-loop/README_cn.md)。原 `Request.MaxSteps`、`agent/protocol.Tool` 和 SDK 响应返回契约已移除，无兼容别名。
 
+通过 `Request.Options.Steering` 传入 `new(loopprot.Steering)` 可开启同轮引导。调用方可以在 `Execute` 执行期间并发调用 `Submit(text)`，新输入会在当前工具批次完成后进入后续模型请求，并沿用同一个 RunID 和调用上限。执行结束后用 `Unapplied()` 取回未交付的消息。每轮使用独立的句柄。
+
 ## 工具执行确认
 
 通过 `Request.Options.ConfirmTool` 传入同步确认回调，Agent 会将其透传给 ai-tool-loop，本地、Skill 和 MCP 工具使用同一机制。回调签名为 `func(context.Context, loopprot.ToolConfirmationInfo) (loopprot.ToolConfirmationDecision, error)`，可以根据工具名和参数直接批准或等待用户决定。

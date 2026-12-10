@@ -4,6 +4,7 @@ package protocol
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"time"
 
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
@@ -95,6 +96,8 @@ type RunOptions struct {
 	// it bounds the rounds sent to the model. Zero uses DefaultMaxHistoryRounds.
 	MaxHistoryRounds int
 	Compression      *compressionprot.Config
+	// Steering accepts additional user input for this run. Use one handle per run.
+	Steering *Steering
 	// ConfirmTool runs synchronously before each known tool executes. Nil allows
 	// execution without confirmation. Callbacks must honor context cancellation;
 	// errors and panics stop the run, regardless of ToolDenialPolicy.
@@ -102,6 +105,16 @@ type RunOptions struct {
 	// ToolDenialPolicy defaults to ToolDenialContinue when empty.
 	ToolDenialPolicy ToolDenialPolicy
 	Hooks            Hooks
+}
+
+// Steering holds user messages for one run. Its zero value is ready to use.
+// A Steering must not be copied after first use. Submit and Unapplied are safe
+// to call concurrently with execution.
+type Steering struct {
+	mu      sync.Mutex
+	started bool
+	sealed  bool
+	pending []string
 }
 
 // Result owns execution snapshots. Usage includes summary calls; LastResponse
@@ -147,8 +160,17 @@ type Hooks struct {
 	OnRunEnd    func(context.Context, RunEndInfo) error
 	OnStepStart func(context.Context, StepStartInfo) error
 	OnStepEnd   func(context.Context, StepEndInfo) error
+	OnSteering  func(context.Context, SteeringInfo) error
 	OnToolStart func(context.Context, ToolStartInfo) error
 	OnToolEnd   func(context.Context, ToolEndInfo) error
+}
+
+// SteeringInfo identifies a user message being added to the next model request.
+type SteeringInfo struct {
+	RunID     string
+	Step      int
+	RequestID string
+	Message   aiprot.Message
 }
 
 type RunStartInfo struct {
