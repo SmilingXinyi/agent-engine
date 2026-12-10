@@ -51,7 +51,14 @@ agent-engine chat
 | `/help` | 查看对话命令和按键 |
 | `/history` | 查看最近一次重置后的完整消息 JSON |
 | `/reset` | 经确认后开启新上下文，保留审计历史 |
+| `/loop [single\|dual]` | 查看或更改下一轮使用的模式 |
+| `/queue`、`/queue resume` | 查看队列、恢复暂停的队列 |
+| `/steer retry` | 逐条重发未交付的引导 |
 | `/exit` | 关闭会话，释放 MCP 连接和工作区锁 |
+
+默认使用单循环。在 `.agents/workspace.yaml` 设置 `loopMode: dual`，或在会话中输入 `/loop dual`。交互终端中，双循环运行时按 Enter 引导当前轮，按 Tab 将消息加入队列。引导会在当前模型请求和工具批次完成后交给同一轮的下一次模型请求。当前轮正常结束后，队列按提交顺序逐轮执行。
+
+取消、超时、报错或达到步数上限会暂停队列。`/steer retry` 在空闲时把最早一条未交付的引导作为新轮次发送，也可在双循环运行中重新引导当前轮。审批和 `ask_user` 期间保留草稿。待执行队列、未交付的引导和会话内的模式变更都随退出清除。
 
 <details>
 <summary>终端输入与快捷键</summary>
@@ -73,7 +80,7 @@ agent-engine chat
 
 | 路径 | 内容 |
 | --- | --- |
-| `.agents/workspace.yaml` | 模型、API、重试、运行限额和压缩 |
+| `.agents/workspace.yaml` | 模型、API、重试、循环模式、运行限额和压缩 |
 | `.agents/prompt.md` | 项目特定的系统指令 |
 | `.agents/tools.yaml` | 显式启用的内置工具及其限额 |
 | `.agents/mcp.yaml` | 通过 `mcpServers` 配置的 MCP 服务器 |
@@ -87,6 +94,7 @@ model: your-model
 baseURL: https://your-provider.example/v1
 apiType: chat_completions
 modelMaxRetries: 2
+loopMode: single
 maxSteps: 40
 maxHistoryRounds: 10
 timeoutSeconds: 900

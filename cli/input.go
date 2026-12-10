@@ -20,8 +20,38 @@ import (
 )
 
 type inputLine struct {
-	text string
-	err  error
+	text   string
+	err    error
+	queued bool
+}
+
+type terminalInteraction struct {
+	ready chan struct{}
+	done  chan struct{}
+}
+
+// The chat loop grants stdin to a modal prompt after its composer exits.
+// The callback stays synchronous with the tool loop and releases stdin on return.
+type terminalInteractions chan terminalInteraction
+
+func (interactions terminalInteractions) acquire(ctx context.Context) (func(), error) {
+	interaction := terminalInteraction{ready: make(chan struct{}), done: make(chan struct{})}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case interactions <- interaction:
+	}
+	select {
+	case <-ctx.Done():
+		close(interaction.done)
+		return nil, ctx.Err()
+	case <-interaction.ready:
+		if err := ctx.Err(); err != nil {
+			close(interaction.done)
+			return nil, err
+		}
+		return func() { close(interaction.done) }, nil
+	}
 }
 
 // chatInput owns stdin. Only the active prompt reads from the terminal; a
@@ -33,6 +63,7 @@ type chatInput struct {
 	done           chan struct{}
 	closeOnce      sync.Once
 	editor         *bubbline.Editor
+	keepDraft      bool
 	terminalOutput *os.File
 }
 
@@ -103,6 +134,11 @@ func (input *chatInput) Read(ctx context.Context, prompt string, multiline bool)
 			return line.text, line.err
 		}
 	}
+	line := input.readTerminal(ctx, prompt, multiline, false)
+	return line.text, line.err
+}
+
+func (input *chatInput) readTerminal(ctx context.Context, prompt string, multiline, active bool) inputLine {
 	editor := input.editor
 	if !multiline {
 		// Approval input has no history and must not inherit a draft or a
@@ -110,8 +146,13 @@ func (input *chatInput) Read(ctx context.Context, prompt string, multiline bool)
 		editor = newEditor(false)
 	}
 	editor.Prompt = prompt
-	editor.Reset()
-	model := &promptModel{Editor: editor, confirmation: !multiline}
+	if multiline && input.keepDraft {
+		editor.Err = nil
+		editor.Focus()
+	} else {
+		editor.Reset()
+	}
+	model := &promptModel{Editor: editor, confirmation: !multiline, active: active}
 	program := tea.NewProgram(model,
 		tea.WithContext(ctx),
 		tea.WithInput(input.reader),
@@ -119,13 +160,16 @@ func (input *chatInput) Read(ctx context.Context, prompt string, multiline bool)
 		tea.WithoutSignalHandler(),
 	)
 	_, err := program.Run()
-	if ctx.Err() != nil {
-		return "", ctx.Err()
+	if multiline {
+		input.keepDraft = (ctx.Err() != nil && !model.completed) || (active && editor.Err == bubbline.ErrInterrupted)
 	}
-	if err != nil {
-		return "", err
+	if ctx.Err() != nil && (!active || !model.completed) {
+		return inputLine{err: ctx.Err()}
 	}
-	return editor.Value(), editor.Err
+	if err != nil && !model.completed {
+		return inputLine{err: err}
+	}
+	return inputLine{text: editor.Value(), err: editor.Err, queued: model.queued}
 }
 
 func (input *chatInput) Close() {

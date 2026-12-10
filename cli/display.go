@@ -26,6 +26,7 @@ type chatDisplayOptions struct{ resume, verbose bool }
 
 type runDisplay struct {
 	output                                         io.Writer
+	interactions                                   terminalInteractions
 	verbose                                        bool
 	modelTime, toolTime, userWait, waitAtToolStart time.Duration
 	contextTokens                                  int
@@ -35,7 +36,7 @@ type runDisplay struct {
 }
 
 func (display *runDisplay) reset() {
-	*display = runDisplay{output: display.output, verbose: display.verbose}
+	*display = runDisplay{output: display.output, interactions: display.interactions, verbose: display.verbose}
 }
 
 func (display *runDisplay) attach(options *protocol.OpenOptions) {
@@ -56,7 +57,7 @@ func (display *runDisplay) attach(options *protocol.OpenOptions) {
 		}
 		executionTime := max(0, info.Duration-(display.userWait-display.waitAtToolStart))
 		display.toolTime += executionTime
-		return display.tool(info, executionTime)
+		return display.tool(ctx, info, executionTime)
 	}
 	onResponse := options.OnModelResponse
 	options.OnModelResponse = func(ctx context.Context, info protocol.ModelResponseInfo) error {
@@ -77,14 +78,13 @@ func (display *runDisplay) attach(options *protocol.OpenOptions) {
 			return nil
 		}
 		if text := info.Response.Message.Text(); text != "" {
-			_, err := fmt.Fprintln(display.output, terminalText(text, 0, true))
-			return err
+			return display.print(ctx, terminalText(text, 0, true))
 		}
 		return nil
 	}
 }
 
-func (display *runDisplay) tool(info loopprot.ToolEndInfo, elapsed time.Duration) error {
+func (display *runDisplay) tool(ctx context.Context, info loopprot.ToolEndInfo, elapsed time.Duration) error {
 	status := resultStatus(info.Result)
 	switch {
 	case errors.Is(info.Error, context.DeadlineExceeded):
@@ -109,7 +109,18 @@ func (display *runDisplay) tool(info loopprot.ToolEndInfo, elapsed time.Duration
 	} else if status == "timed out" && info.Error != nil {
 		detail = " · " + terminalText(info.Error.Error(), 160, false)
 	}
-	_, err := fmt.Fprintf(display.output, "[tool] %s · %s · %s%s\n", toolLabel(info.Call), status, duration(elapsed), detail)
+	return display.print(ctx, fmt.Sprintf("[tool] %s · %s · %s%s", toolLabel(info.Call), status, duration(elapsed), detail))
+}
+
+func (display *runDisplay) print(ctx context.Context, text string) error {
+	// Pause the composer before printing transcript lines outside its renderer.
+	if display.interactions != nil {
+		release, err := display.interactions.acquire(ctx)
+		if err == nil {
+			defer release()
+		}
+	}
+	_, err := fmt.Fprintln(display.output, text)
 	return err
 }
 
