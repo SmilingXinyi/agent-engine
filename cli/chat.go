@@ -8,12 +8,11 @@ import (
 	"io"
 	"os"
 	"strings"
-	"syscall"
 	"time"
 
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
-
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
+	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
 	"github.com/SmilingXinyi/agent-engine/workspace"
 	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 	"github.com/knz/bubbline"
@@ -26,15 +25,32 @@ func chat(ctx context.Context, directory string, options protocol.OpenOptions, i
 	if len(settings) > 0 {
 		settingsValue = settings[0]
 	}
+	interactions := make(terminalInteractions)
 	display := &runDisplay{output: output, verbose: settingsValue.verbose}
+	if prompts.editor != nil {
+		display.interactions = interactions
+	}
 	display.attach(&options)
 	confirmation := terminalConfirmation(prompts, output)
 	options.ConfirmTool = func(ctx context.Context, info loopprot.ToolConfirmationInfo) (loopprot.ToolConfirmationDecision, error) {
 		started := time.Now()
 		defer func() { display.userWait += time.Since(started) }()
+		release, err := interactions.acquire(ctx)
+		if err != nil {
+			return loopprot.ToolConfirmationDecision{}, err
+		}
+		defer release()
 		return confirmation(ctx, info)
 	}
-	options.AskUser = terminalQuestion(prompts, output, display)
+	question := terminalQuestion(prompts, output, display)
+	options.AskUser = func(ctx context.Context, info toolsprot.UserQuestion) (string, error) {
+		release, err := interactions.acquire(ctx)
+		if err != nil {
+			return "", err
+		}
+		defer release()
+		return question(ctx, info)
+	}
 	options.RequireShellPurpose = true
 	lifetime, cancelLifetime := context.WithCancel(ctx)
 	defer cancelLifetime()
@@ -77,92 +93,91 @@ func chat(ctx context.Context, directory string, options protocol.OpenOptions, i
 	if prompts.editor != nil {
 		fmt.Fprintln(output, "Enter: send | Shift+Enter: newline | Up/Down / Ctrl+R: history")
 	}
+	state := chatTurns{mode: instance.LoopMode(), output: output}
 	for {
-		prompts.SetHistory(instance.History())
-		text, readErr := readIdle(ctx, prompts, signals, "> ", true)
-		if errors.Is(readErr, io.EOF) || errors.Is(readErr, bubbline.ErrInterrupted) {
+		prompt, err := state.readPrompt(ctx, instance, prompts, signals)
+		if errors.Is(err, io.EOF) || errors.Is(err, bubbline.ErrInterrupted) {
 			return nil
 		}
-		if readErr != nil {
-			return readErr
+		if err != nil {
+			return err
 		}
-		prompt := strings.TrimSpace(text)
-		switch prompt {
+		display.reset()
+		started := time.Now()
+		result := state.run(lifetime, instance, prompts, interactions, signals, prompt.text)
+		display.finish(result.result, result.err, time.Since(started))
+		if result.exiting {
+			return errors.Join(ctx.Err(), result.inputErr)
+		}
+		state.afterTurn(prompt, result)
+	}
+}
+
+// readPrompt dispatches idle commands and returns the next message to execute.
+func (turns *chatTurns) readPrompt(ctx context.Context, instance *workspace.Workspace, prompts *chatInput, signals <-chan os.Signal) (turnPrompt, error) {
+	for {
+		prompts.SetHistory(instance.History())
+		if queued, ok := turns.nextQueued(); ok {
+			return queued, nil
+		}
+		text, err := readIdle(ctx, prompts, signals, "> ", true)
+		if err != nil {
+			return turnPrompt{}, err
+		}
+		command := strings.TrimSpace(text)
+		if turns.loopCommand(command) {
+			continue
+		}
+		switch command {
 		case "":
 			continue
 		case "/exit":
-			return nil
+			return turnPrompt{}, io.EOF
 		case "/help":
-			fmt.Fprintln(output, "/help show commands · /history show JSON · /reset clear context · /exit close workspace")
+			fmt.Fprintln(turns.output, "/help show commands · /history show JSON · /reset clear context · /exit close workspace")
+			fmt.Fprintln(turns.output, "/loop [single|dual] set next turn mode · /queue show queue · /queue resume continue queue · /steer retry resend unapplied steering")
 			if prompts.editor != nil {
-				fmt.Fprintln(output, "Enter: send | Shift+Enter: newline on supported terminals | Up/Down: edit/history | Ctrl+R: history search | Ctrl+C: clear draft or exit when empty | Ctrl+D: EOF on an empty line")
+				fmt.Fprintln(turns.output, "Enter: send | Shift+Enter: newline on supported terminals | Up/Down: edit/history | Ctrl+R: history search | Ctrl+C: clear draft or exit when empty | Ctrl+D: EOF on an empty line")
+				fmt.Fprintln(turns.output, "During a dual turn: Enter steers · Tab queues a follow-up · Ctrl+C cancels the turn")
 			}
-			continue
-		case "/history":
-			content, marshalErr := json.MarshalIndent(instance.History(), "", "  ")
-			if marshalErr != nil {
-				return marshalErr
-			}
-			fmt.Fprintln(output, string(content))
-			continue
-		case "/reset":
-			fmt.Fprintln(output, "Reset current context (audit history is retained)?")
-			reply, readErr := readIdle(ctx, prompts, signals, "Reset [y/N]: ", false)
-			if errors.Is(readErr, io.EOF) {
-				return nil
-			}
-			if errors.Is(readErr, bubbline.ErrInterrupted) {
+		case "/queue":
+			turns.showQueue()
+		case "/queue resume":
+			turns.paused = false
+			turns.showQueue()
+		case "/steer retry":
+			if len(turns.unapplied) == 0 {
+				fmt.Fprintln(turns.output, "[steer] no unapplied messages")
 				continue
 			}
-			if readErr != nil {
-				return readErr
+			return turnPrompt{text: takePrompt(&turns.unapplied), source: retriedSteering}, nil
+		case "/history":
+			content, err := json.MarshalIndent(instance.History(), "", "  ")
+			if err != nil {
+				return turnPrompt{}, err
 			}
-			if strings.EqualFold(strings.TrimSpace(reply), "y") || strings.EqualFold(strings.TrimSpace(reply), "yes") {
+			fmt.Fprintln(turns.output, string(content))
+		case "/reset":
+			fmt.Fprintln(turns.output, "Reset current context (audit history is retained)?")
+			reply, err := readIdle(ctx, prompts, signals, "Reset [y/N]: ", false)
+			if errors.Is(err, bubbline.ErrInterrupted) {
+				continue
+			}
+			if err != nil {
+				return turnPrompt{}, err
+			}
+			if affirmative(reply) {
 				if err := instance.Reset(ctx); err != nil {
-					return err
+					return turnPrompt{}, err
 				}
-				fmt.Fprintln(output, "Context reset.")
+				fmt.Fprintln(turns.output, "Context reset.")
 			}
-			continue
-		}
-		if strings.HasPrefix(prompt, "/") && !strings.ContainsAny(prompt, "\r\n") {
-			fmt.Fprintln(output, "Unknown command. /help for commands.")
-			continue
-		}
-		runCtx, cancel := context.WithCancel(lifetime)
-		display.reset()
-		started := time.Now()
-		type completed struct {
-			result loopprot.Result
-			err    error
-		}
-		completion := make(chan completed, 1)
-		go func() { result, runErr := instance.Execute(runCtx, text); completion <- completed{result, runErr} }()
-		interrupted, exiting := false, false
-		var result completed
-	awaitRun:
-		for {
-			select {
-			case result = <-completion:
-				break awaitRun
-			case signal := <-signals:
-				if interrupted || signal == syscall.SIGTERM {
-					exiting = true
-				}
-				interrupted = true
-				cancel()
-				fmt.Fprintln(output, "\nCancelling current execution...")
-			case <-ctx.Done():
-				cancel()
-				result = <-completion
-				exiting = true
-				break awaitRun
+		default:
+			if strings.HasPrefix(command, "/") && !strings.ContainsAny(command, "\r\n") {
+				fmt.Fprintln(turns.output, "Unknown command. /help for commands.")
+				continue
 			}
-		}
-		cancel()
-		display.finish(result.result, result.err, time.Since(started))
-		if exiting {
-			return ctx.Err()
+			return turnPrompt{text: text, source: typedPrompt}, nil
 		}
 	}
 }

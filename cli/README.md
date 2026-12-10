@@ -51,7 +51,14 @@ Commands default to the current directory. Place options before the directory ar
 | `/help` | Show commands and shortcuts |
 | `/history` | Show full message JSON since the last reset |
 | `/reset` | Confirm a fresh context and retain the audit log |
+| `/loop [single\|dual]` | Show or change the mode for subsequent turns |
+| `/queue`, `/queue resume` | Show the queue or resume a paused queue |
+| `/steer retry` | Resend one unapplied steering message |
 | `/exit` | Close the session and release MCP connections and the workspace lock |
+
+Single loop is the default. Set `loopMode: dual` in `.agents/workspace.yaml` or enter `/loop dual` during a session. While a dual-mode turn runs in an interactive terminal, Enter steers it and Tab queues a new turn. Steering reaches the next model request in the same turn after the current request and tool batch finish. Queued turns run in submission order after normal completion.
+
+Cancellation, timeout, errors, and the step limit pause the queue. `/steer retry` sends the oldest unapplied message as a new turn when idle or steers an active dual-mode turn. Approval and `ask_user` prompts preserve the current draft. Queued prompts, unapplied steering, and session mode overrides expire when the CLI exits.
 
 <details>
 <summary>Terminal editing</summary>
@@ -73,7 +80,7 @@ The terminal editor supports Unicode and multiline paste. Approval prompts use a
 
 | Path | Purpose |
 | --- | --- |
-| `.agents/workspace.yaml` | Model, API, retries, run limits, and compression |
+| `.agents/workspace.yaml` | Model, API, retries, loop mode, run limits, and compression |
 | `.agents/prompt.md` | Project-specific system instructions |
 | `.agents/tools.yaml` | Enabled built-in tools and their limits |
 | `.agents/mcp.yaml` | MCP server definitions under `mcpServers` |
@@ -87,6 +94,7 @@ model: your-model
 baseURL: https://your-provider.example/v1
 apiType: chat_completions
 modelMaxRetries: 2
+loopMode: single
 maxSteps: 40
 maxHistoryRounds: 10
 timeoutSeconds: 900

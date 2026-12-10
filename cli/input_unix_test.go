@@ -40,19 +40,26 @@ func (transcript *terminalTranscript) Write(content []byte) (int, error) {
 	return count, err
 }
 
-func (transcript *terminalTranscript) contains(text string) bool {
-	transcript.mu.Lock()
-	defer transcript.mu.Unlock()
-	return strings.Contains(transcript.content.String(), text)
+func (transcript *terminalTranscript) wait(t *testing.T, text string) {
+	transcript.waitAfter(t, 0, text)
 }
 
-func (transcript *terminalTranscript) wait(t *testing.T, text string) {
+func (transcript *terminalTranscript) mark() int {
+	transcript.mu.Lock()
+	defer transcript.mu.Unlock()
+	return transcript.content.Len()
+}
+
+func (transcript *terminalTranscript) waitAfter(t *testing.T, offset int, text string) int {
 	t.Helper()
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
 	for {
-		if transcript.contains(text) {
-			return
+		transcript.mu.Lock()
+		found := strings.Index(transcript.content.String()[offset:], text)
+		transcript.mu.Unlock()
+		if found >= 0 {
+			return offset + found + len(text)
 		}
 		select {
 		case <-transcript.changed:
@@ -61,6 +68,7 @@ func (transcript *terminalTranscript) wait(t *testing.T, text string) {
 			content := transcript.content.String()
 			transcript.mu.Unlock()
 			t.Fatalf("terminal did not display %q; output: %q", text, content)
+			return 0
 		}
 	}
 }

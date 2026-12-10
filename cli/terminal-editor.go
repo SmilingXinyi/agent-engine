@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"strings"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/bubbles/key"
 	legacytea "github.com/charmbracelet/bubbletea"
 	"github.com/knz/bubbline"
+	"github.com/knz/bubbline/editline"
 )
 
 // Bubbline receives this v1 event only after the CLI recognizes Shift+Enter.
@@ -35,6 +37,9 @@ func newEditor(multiline bool) *bubbline.Editor {
 type promptModel struct {
 	*bubbline.Editor
 	confirmation bool
+	active       bool
+	completed    bool
+	queued       bool
 }
 
 func (model *promptModel) Init() tea.Cmd { return nil }
@@ -53,13 +58,22 @@ func (model *promptModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			editorMessage = legacytea.KeyMsg{Type: editorNewlineKey}
 		case "ctrl+j", "ctrl+o", "alt+enter":
 			return model, nil
-		case "ctrl+c":
-			if model.confirmation {
-				model.Err = bubbline.ErrInterrupted
+		case "tab", "ctrl+i":
+			if model.active {
+				if strings.TrimSpace(model.Value()) == "" {
+					return model, nil
+				}
+				model.completed, model.queued = true, true
 				return model, tea.Quit
 			}
-			fallthrough
-		default:
+		case "ctrl+c":
+			if model.confirmation || model.active {
+				model.Err = bubbline.ErrInterrupted
+				model.completed = true
+				return model, tea.Quit
+			}
+		}
+		if editorMessage == nil {
 			editorMessage = editorKey(message.Key())
 		}
 	case tea.PasteMsg:
@@ -68,6 +82,9 @@ func (model *promptModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		editorMessage = legacytea.WindowSizeMsg{Width: message.Width, Height: message.Height}
 	case editorEvent:
 		editorMessage = message.message
+		if _, ok := editorMessage.(editline.InputCompleteMsg); ok {
+			model.completed = true
+		}
 	}
 	if editorMessage == nil {
 		return model, nil
