@@ -156,3 +156,56 @@ func TestRunWithLocalModelAndMCP(t *testing.T) {
 		})
 	}
 }
+
+func TestChatStartup(t *testing.T) {
+	root := t.TempDir()
+	agents := filepath.Join(root, "examples", ".agents")
+	if err := os.MkdirAll(filepath.Join(agents, "skills"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"workspace.yaml", "tools.yaml", "prompt.md"} {
+		content, err := os.ReadFile(filepath.Join("..", ".agents", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(agents, name), content, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(root)
+	t.Setenv("AGENT_MODEL", "local-model")
+	t.Setenv("AGENT_LLM_BASE_URL", "http://127.0.0.1:1")
+	source := filepath.Join(agents, "mcp.json")
+	if err := os.WriteFile(source, []byte(`{"mcpServers":{"demo":{"disabled":true,"command":"./examples/demo"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	input, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer input.Close()
+	if _, err := writer.WriteString("/help\n/exit\n"); err != nil {
+		t.Fatal(err)
+	}
+	writer.Close()
+	original := os.Stdin
+	os.Stdin = input
+	defer func() { os.Stdin = original }()
+	if err := chat(".env", "invalid"); err == nil {
+		t.Fatal("invalid approval was accepted")
+	}
+	if err := chat(".env", "auto"); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(agents, "mcp.yaml")
+	if err := prepareChatConfig("missing.json", target); err != nil {
+		t.Fatal(err)
+	}
+	config, err := mcpprot.LoadConfig(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if server := config.Servers["demo"]; server.Command != "../examples/demo" || server.Dir != ".." || !server.Disabled {
+		t.Fatalf("server=%+v", server)
+	}
+}
