@@ -70,6 +70,7 @@ func TestConvertChatCompletionKeepsTextToolCallsAndUsage(t *testing.T) {
 		"usage": map[string]any{
 			"prompt_tokens": float64(3), "completion_tokens": float64(2), "total_tokens": float64(5),
 			"completion_tokens_details": map[string]any{"reasoning_tokens": float64(1)},
+			"prompt_cache_hit_tokens":   float64(1), "prompt_cache_miss_tokens": float64(2),
 		},
 	}
 	converted, err := convertChatCompletion(response, "openai")
@@ -79,6 +80,9 @@ func TestConvertChatCompletionKeepsTextToolCallsAndUsage(t *testing.T) {
 	calls := converted.Message.ToolCalls()
 	if converted.Message.Text() != "hello" || converted.Message.Reasoning() != "think" || converted.FinishReason != protocol.FinishToolCalls || len(calls) != 1 || calls[0].Name != "lookup" || string(calls[0].Arguments) != `{"q":"x"}` || converted.Usage.ReasoningTokens != 1 || converted.Metadata["request_id"] != "chatcmpl-1" {
 		t.Fatalf("converted = %#v", converted)
+	}
+	if converted.Usage.CacheReadTokens != 1 || converted.Usage.CacheMissTokens != 2 {
+		t.Fatalf("cache usage = %+v", converted.Usage)
 	}
 	if _, err := normalizeChatCompletion(map[string]any{"object": "chat.completion.chunk", "choices": []any{}}, true); err == nil {
 		t.Fatal("chunk object accepted as a non-streaming completion")

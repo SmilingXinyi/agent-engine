@@ -171,6 +171,7 @@ func (usage *Usage) Add(current Usage) {
 	usage.OutputTokens += current.OutputTokens
 	usage.TotalTokens += current.TotalTokens
 	usage.ReasoningTokens += current.ReasoningTokens
+	usage.CacheMissTokens += current.CacheMissTokens
 	usage.CacheReadTokens += current.CacheReadTokens
 	usage.CacheWriteTokens += current.CacheWriteTokens
 }

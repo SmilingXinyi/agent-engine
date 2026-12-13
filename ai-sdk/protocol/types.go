@@ -125,6 +125,7 @@ type Usage struct {
 	OutputTokens     int `json:"output_tokens,omitempty"`
 	TotalTokens      int `json:"total_tokens,omitempty"`
 	ReasoningTokens  int `json:"reasoning_tokens,omitempty"`
+	CacheMissTokens  int `json:"cache_miss_tokens,omitempty"`
 	CacheReadTokens  int `json:"cache_read_tokens,omitempty"`
 	CacheWriteTokens int `json:"cache_write_tokens,omitempty"`
 }

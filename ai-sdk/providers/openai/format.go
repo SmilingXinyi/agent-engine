@@ -545,7 +545,18 @@ func convertChatUsage(value any) (protocol.Usage, error) {
 	if err != nil {
 		return protocol.Usage{}, err
 	}
+	if usage["prompt_cache_hit_tokens"] != nil {
+		cacheReadTokens, err = optionalInt(usage, "prompt_cache_hit_tokens")
+		if err != nil {
+			return protocol.Usage{}, err
+		}
+	}
+	cacheMissTokens, err := optionalInt(usage, "prompt_cache_miss_tokens")
+	if err != nil {
+		return protocol.Usage{}, err
+	}
 	return protocol.Usage{
+		CacheMissTokens: cacheMissTokens,
 		InputTokens:     inputTokens,
 		OutputTokens:    outputTokens,
 		TotalTokens:     totalTokens,
