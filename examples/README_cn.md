@@ -6,7 +6,7 @@
 
 运行 `go run ./examples/xunlei/{main,desktop,logging,confirmation}.go -history-messages 10`，由视觉模型直接观察截图，通过 MCP 工具完成迅雷下载任务；示例自动加载 `mcp.json` 中所有未禁用的服务，遵循 `disabled` 和 `disabledTools` 配置。system prompt 仅来自 `xunlei/prompt.md`，任务消息只提供显示器索引、文件名和下载 URL。实际模型请求最多保留 10 条消息（包含系统提示、原始任务和最新截图），模型结束后不再追加核验流程。模型必须支持图像输入和工具调用。设置 `AGENT_TOOL_CONFIRMATION=continue` 或 `stop` 可启用终端执行确认，`off` 关闭。配置、参数和流程见 [迅雷示例](xunlei/README_cn.md)。
 
-## 手机 Agent 与服务验证
+## 手机 MCP 服务验证
 
 ### 服务验证
 
@@ -28,7 +28,7 @@ go run ./examples/verify-mcp.go -device YOUR_DEVICE_ID
 
 Android 真机需要电脑安装 `adb`，手机开启 USB 调试并允许这台电脑。先用 `adb devices -l` 检查：`device` 表示可以调试，`unauthorized` 表示需要在手机上允许调试授权。验证入口在设备列表为空或工具报错时返回非零退出码。
 
-### 运行 Agent
+## 通用助手
 
 在根目录 `.env` 设置 `AGENT_LLM_MODEL` 和 `AGENT_LLM_BASE_URL`；`AGENT_LLM_API_KEY` 可选，服务需要鉴权时再填写。未提供 Key 时不发送 Authorization 头。然后执行：
 
@@ -36,17 +36,23 @@ Android 真机需要电脑安装 `adb`，手机开启 USB 调试并允许这台�
 go run ./examples/run-agent/main.go
 ```
 
-入口读取 `examples/prompt.md` 作为 UserPrompt，加载 `examples/.agents/mcp.json` 并执行真实模型和手机工具调用。默认最多请求模型 40 次，总超时 15 分钟。输出包含 RunID、每轮 RequestID、工具名和参数、工具结果与耗时、每步 usage、停止原因和最终回复。手机示例通过 ToolEnd Hook 在 `INJECT_EVENTS` 权限错误时立即停止。Ctrl+C 会取消当前执行并触发结束 Hook。
+默认进入 CLI 多轮对话，等待你输入消息。输入 `/history` 查看历史，`/reset` 重置上下文，`/exit` 退出。重新打开会恢复工作区历史。
 
-可通过 `-prompt`、`-config`、`-env`、`-max-steps`、`-timeout` 调整。进程环境变量优先于 `.env`；模型名也支持 `AGENT_MODEL`，密钥也支持 `AGENT_LLM_TOKEN`。
-
-可选加载本地技能目录：
+若希望 Guardian 审核 Shell 和高风险调用，普通写入、补丁和 MCP 调用直接执行，可从仓库根目录运行以下命令。
 
 ```bash
-go run ./examples/run-agent/main.go -skills examples/.agents/skills
+go run ./examples/run-agent/main.go --approval auto
 ```
 
-示例目录包含 `mobile-popup` 技能。设置 `-skills` 后，目录元数据加入 SystemPrompt，`get_skill` 与 MCP 工具一起注册；正文由模型按需读取。不传该参数时保持原有执行方式。默认调用上限仍为 40，总超时仍为 15 分钟。
+省略参数使用默认的 `writes` 模式。注意旧版 `--approval all` 会逐次确认，新版会免审批执行所有已启用工具，包括会改变设备状态的 MCP 操作。自动审批时，`ask_user` 仍会等待你的回答。
+
+对话使用 `examples/.agents/` 中的 `workspace.yaml`、`prompt.md`、`tools.yaml`、`mcp.yaml` 和 `skills/`。首次启动时，如果缺少 `mcp.yaml`，入口会从 `mcp.json` 生成本地副本并调整相对路径。之后修改对话服务请直接编辑 `mcp.yaml`。例如，输入“请使用 capability-check 技能检查可用工具”，助手就能按需读取技能并查询 MCP。
+
+传入 `-prompt` 可执行一次任务后退出。单次模式使用 `mcp.json`，支持 `-config`、`-skills`、`-max-steps` 和 `-timeout`。两种模式均支持 `-env`。
+
+```bash
+go run ./examples/run-agent/main.go -prompt examples/prompt.md
+```
 
 ### 本地测试
 

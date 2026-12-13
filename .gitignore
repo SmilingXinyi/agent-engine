@@ -50,3 +50,6 @@ main.exe
 
 # Reference source (read-only)
 .zip-src/
+
+# Local chat MCP configuration may contain private endpoints.
+/examples/.agents/mcp.yaml

@@ -1,0 +1,4 @@
+modelMaxRetries: 2
+maxSteps: 40
+maxHistoryRounds: 10
+timeoutSeconds: 900

@@ -4,11 +4,13 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -21,22 +23,91 @@ import (
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	"github.com/SmilingXinyi/agent-engine/ai-sdk/providers/openai"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli"
+	cliprot "github.com/SmilingXinyi/agent-engine/cli/protocol"
 	mcpruntime "github.com/SmilingXinyi/agent-engine/mcp-runtime"
 	mcpprot "github.com/SmilingXinyi/agent-engine/mcp-runtime/protocol"
 )
 
 func main() {
-	promptPath := flag.String("prompt", "examples/prompt.md", "user prompt file")
+	approval := flag.String("approval", "writes", "chat approval: writes asks before changes, all skips approval, auto reviews Shell and high-risk calls")
+	promptPath := flag.String("prompt", "", "run one task from a file instead of interactive chat")
 	configPath := flag.String("config", "examples/.agents/mcp.json", "MCP configuration file")
 	envPath := flag.String("env", ".env", "model environment file")
-	skillsPath := flag.String("skills", "", "optional directory containing SKILL.md files")
+	skillsPath := flag.String("skills", "examples/.agents/skills", "directory containing SKILL.md files (empty to disable)")
 	maxSteps := flag.Int("max-steps", 40, "maximum model calls")
 	timeout := flag.Duration("timeout", 15*time.Minute, "execution timeout")
 	flag.Parse()
-	if err := run(*promptPath, *configPath, *envPath, *skillsPath, *maxSteps, *timeout); err != nil {
+	var err error
+	flag.Visit(func(option *flag.Flag) {
+		switch option.Name {
+		case "env", "prompt":
+		case "approval":
+			if *promptPath != "" {
+				err = errors.New("-approval is only supported in chat mode")
+			}
+		default:
+			if *promptPath == "" {
+				err = fmt.Errorf("-%s requires -prompt; configure chat in examples/.agents instead", option.Name)
+			}
+		}
+	})
+	if err == nil {
+		if *promptPath == "" {
+			err = chat(*envPath, *approval)
+		} else {
+			err = run(*promptPath, *configPath, *envPath, *skillsPath, *maxSteps, *timeout)
+		}
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+func chat(envPath, approval string) error {
+	if err := loadEnv(envPath); err != nil {
+		return err
+	}
+	if err := prepareChatConfig("examples/.agents/mcp.json", "examples/.agents/mcp.yaml"); err != nil {
+		return err
+	}
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	return cli.Run(context.Background(), []string{"chat", "--approval", approval, "examples"}, cliprot.Options{
+		Input: os.Stdin, Output: os.Stdout, Signals: signals,
+	})
+}
+
+// Seed the CLI's YAML file once. JSON flow syntax is valid YAML.
+func prepareChatConfig(source, target string) error {
+	if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	config, err := mcpprot.LoadConfig(source)
+	if err != nil {
+		return err
+	}
+	for name, server := range config.Servers {
+		if server.Command != "" {
+			// The examples' stdio commands and arguments assume the repository root.
+			if strings.Contains(server.Command, "/") && !filepath.IsAbs(server.Command) {
+				server.Command = filepath.Join("..", server.Command)
+			}
+			if !filepath.IsAbs(server.Dir) {
+				server.Dir = filepath.Join("..", server.Dir)
+			}
+			config.Servers[name] = server
+		}
+	}
+	file, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	encoder := json.NewEncoder(file)
+	encoder.SetIndent("", "  ")
+	return errors.Join(encoder.Encode(config), file.Close())
 }
 
 func run(promptPath, configPath, envPath, skillsPath string, maxSteps int, timeout time.Duration) (err error) {
@@ -53,7 +124,7 @@ func run(promptPath, configPath, envPath, skillsPath string, maxSteps int, timeo
 	if err != nil {
 		return err
 	}
-	systemPrompt := "你是通过 MCP 工具操作手机的执行助手。根据实际工具结果完成用户任务，确认结果后再报告。"
+	systemPrompt := "你是通用助手。用用户的语言简明回答问题。需要执行任务时，按需使用可用的工具和技能。缺少关键信息时先询问用户。执行后核实结果，如实说明已完成的工作和未解决的问题。"
 	var skillTools []loopprot.Tool
 	if skillsPath != "" {
 		skills, err := agentskill.Load(skillsPath)
@@ -115,8 +186,7 @@ func run(promptPath, configPath, envPath, skillsPath string, maxSteps int, timeo
 	return err
 }
 
-// Execution hooks observe loop snapshots; the permission policy belongs only to
-// this mobile example, not to the generic loop.
+// Stop mobile-mcp on Android input permission errors.
 func executionHooks() loopprot.Hooks {
 	return loopprot.Hooks{
 		OnRunStart: func(_ context.Context, info loopprot.RunStartInfo) error {
@@ -149,7 +219,7 @@ func executionHooks() loopprot.Hooks {
 			} else if info.Result.IsError {
 				fmt.Printf("[tool error] %s\n", details)
 			}
-			if strings.Contains(details, "INJECT_EVENTS") && (info.Error != nil || info.Result.IsError) {
+			if strings.HasPrefix(info.Call.Name, "mobile-mcp_") && strings.Contains(details, "INJECT_EVENTS") && (info.Error != nil || info.Result.IsError) {
 				return errors.New("mobile input permission denied: enable USB debugging (Security settings) before retrying")
 			}
 			return nil
