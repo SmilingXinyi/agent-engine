@@ -114,8 +114,10 @@ The system context includes the workspace description, `prompt.md`, root `AGENTS
 | Mode | Behavior |
 | --- | --- |
 | `--approval writes` (default) | Ask before writes, patches, Shell, and MCP calls |
-| `--approval all` | Ask before every tool call |
-| `--approval auto` | Execute enabled tools automatically |
+| `--approval all` | Skip approval for all enabled tools |
+| `--approval auto` | Guardian reviews Shell and high-risk actions. Routine writes, patches and MCP calls run directly. |
+
+**Migration warning** Check scripts before upgrading. The old `all` prompted for every call. The new `all` skips approval, previously the behavior of `auto`. Missing or invalid risk labels also trigger Guardian. Review failures fall back to manual approval.
 
 Shell approval shows the model’s goal and the full command separately. The result line repeats the goal. Enter `y` or `yes` to approve. A denial is returned to the model as a tool result. Shell and MCP run with the CLI process's permissions. [Workspace tool boundaries](../workspace/README_cn.md#确认与资源边界)
 

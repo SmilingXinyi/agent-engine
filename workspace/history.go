@@ -108,6 +108,9 @@ func (history *history) validate(event protocol.Event) error {
 		return fmt.Errorf("history event has no timestamp")
 	}
 	data := event.Data
+	if data.ModelUsage != nil && event.Type != protocol.ModelMessage && event.Type != protocol.ModelUsage {
+		return fmt.Errorf("unexpected model usage data")
+	}
 	if event.Type == protocol.RunStarted {
 		if history.active != "" || event.RunID == "" {
 			return fmt.Errorf("invalid run start")
@@ -137,6 +140,10 @@ func (history *history) validate(event protocol.Event) error {
 		}
 		if err := validateMessage(*data.Message); err != nil {
 			return err
+		}
+	case protocol.ModelUsage:
+		if data.ModelUsage == nil || data.ModelUsage.Usage == nil || data.Message != nil || data.ToolCallID != "" || data.StopReason != "" || data.Error != "" {
+			return fmt.Errorf("invalid model usage event")
 		}
 	case protocol.ToolStarted:
 		pending := history.pending[data.ToolCallID]

@@ -52,7 +52,11 @@ Set `shell.timeoutSeconds` in `tools.yaml` to control individual Shell calls. Th
 
 `mcp.yaml` uses the `mcpServers` mapping and field names from the [MCP configuration](../mcp-runtime/README_cn.md), independently of tools configuration. Enabled stdio servers default to the project directory. Relative `dir` values and relative commands containing a path separator resolve against the project root; bare commands use PATH. Arguments are interpreted by the subprocess in its working directory. Startup failure closes resources already created.
 
-The default `ApprovalWrites` policy automatically permits only local `read_file`, `list_directory` and `get_skill`. Writes, patches, Shell and every MCP tool require the caller’s approval callback. `ApprovalAll` confirms every call; `ApprovalAuto` permits enabled calls. Denial becomes a tool error for the model. A missing confirmation callback denies protected calls.
+The default `ApprovalWrites` policy automatically permits only local `read_file`, `list_directory` and `get_skill`. Writes, patches, Shell and every MCP tool require the caller’s approval callback. **Migration warning** `ApprovalAll` formerly prompted for every tool. It now skips approval for all enabled tools, taking over the old behavior of `ApprovalAuto`.
+
+`ApprovalAuto` adds a required `risk_level` to each model-facing call and removes it before execution. A leading underscore is added as needed to avoid collisions. Use `low` for reads, `medium` for reversible edits, and `high` for deletions, system service changes or other hard-to-reverse effects. Shell, high risk, invalid or missing labels, and common destructive verbs in tool names or action selectors trigger Guardian. Other calls including ordinary MCP operations run directly. Labels and verb matching can miss destructive actions. Enable only trusted tools.
+
+Guardian makes a separate tool-free request to the workspace model with the current turn’s user instructions, applied steering and proposed action. It requires explicit authority for destructive effects. Review responses stay out of the conversation and reported usage is recorded separately as `guardian`. Review errors, malformed verdicts or a 30-second review timeout fall back to manual confirmation. Turn cancellation stops execution. The model must support JSON Schema output. Denial becomes a tool error for the model. A missing confirmation callback denies protected calls.
 
 File tools enforce their existing root boundary. Shell and MCP retain the process's permissions and environment; a working directory is not a sandbox. Workspace separation isolates configuration and context, not the operating system.
 
@@ -66,11 +70,13 @@ Each immediate directory under `.agents/.subagents/` exposes one `subagent_<dire
 | `prompt.md` | `Find the entry point, trace its callers, and cite the evidence.` |
 | `tools.yaml` | `{"builtinTools":{"read_file":{},"list_directory":{}}}` |
 
-The optional `model` field defaults to the workspace model. The subagent uses its own prompt plus the root `AGENTS.md`. Select at least one enabled local read-only tool from the parent workspace. Each delegation starts with fresh history and runs synchronously. A turn can delegate twice across all roles, with up to six model calls and 60 seconds per delegation. Full approval mode prompts for delegation and child tool calls. The parent history keeps the delegation request, bounded result, and child run ID and usage metadata.
+The optional `model` field defaults to the workspace model. The subagent uses its own prompt plus the root `AGENTS.md`. Select at least one enabled local read-only tool from the parent workspace. Each delegation starts with fresh history and runs synchronously. A turn can delegate twice across all roles, with up to six model calls and 60 seconds per delegation. Child calls inherit the approval mode. The parent history keeps the delegation request, bounded result, and child run ID and usage metadata.
 
 ## Durable NDJSON history
 
-`.agents/state/history.ndjson` is the source of the full execution history. Every newline-terminated JSON event has `version`, increasing `sequence`, `time`, `type`, optional `run_id` and `data`. Types are `run_started`, `user_message`, `model_message`, `tool_started`, `tool_result`, `run_ended` and `context_reset`. SDK messages, raw tool arguments and large JSON extension numbers are preserved.
+`.agents/state/history.ndjson` is the source of the full execution history. Every newline-terminated JSON event has `version`, increasing `sequence`, `time`, `type`, optional `run_id` and `data`. Types are `run_started`, `user_message`, `model_message`, `model_usage`, `tool_started`, `tool_result`, `run_ended` and `context_reset`. SDK messages, raw tool arguments and large JSON extension numbers are preserved.
+
+New model messages include the model, request ID, estimated context size and available token usage in `data.model_usage`. Separate requests such as summaries and Guardian reviews record available usage in `model_usage` events. Older messages without usage remain readable.
 
 User input is synced before model calls; model responses before dispatch; tool starts after approval and before execution; results immediately after return. Each event appends only new data. Write or sync failure prevents further calls until reopening. Model configuration, authentication headers and credentials are not serialized; user/model text and tool output are stored as supplied.
 

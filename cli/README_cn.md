@@ -114,8 +114,10 @@ timeoutSeconds: 900
 | 审批模式 | 行为 |
 | --- | --- |
 | `--approval writes`（默认） | 文件写入、打补丁、Shell 和 MCP 调用逐次确认 |
-| `--approval all` | 所有工具调用逐次确认 |
-| `--approval auto` | 自动执行已启用的工具 |
+| `--approval all` | 免审批执行所有已启用工具 |
+| `--approval auto` | Guardian 审核所有 Shell 和高风险操作，普通写入、补丁和 MCP 直接执行 |
+
+**升级提醒** 旧版 `all` 逐次确认，新版 `all` 免审批。升级前请检查脚本。旧版 `auto` 的免审批行为已移到 `all`。风险等级缺失或无效也会触发 Guardian。审查不可用时回退到人工确认。
 
 Shell 审批会分别显示模型提供的目标和待执行的完整命令，目标也会出现在结果行。输入 `y` 或 `yes` 批准。拒绝会作为工具结果反馈给模型。Shell 和 MCP 以 CLI 进程的权限运行。 [工具的执行范围](../workspace/README_cn.md#确认与资源边界)
 

@@ -37,6 +37,7 @@ const usage = `Usage:
   agent-engine help [command]
 
 init creates YAML templates. configure proposes project-specific configuration.
+Approval: writes asks before changes, all skips approval, auto reviews Shell and high-risk calls.
 Use -c to show saved conversation history before chatting.`
 
 // Run dispatches CLI commands. Interactive commands own and close Options.Input.
@@ -91,7 +92,7 @@ func Run(ctx context.Context, args []string, options cliprot.Options) error {
 	var approval string
 	var resume, verbose bool
 	if command == "chat" {
-		flags.StringVar(&approval, "approval", "writes", "tool approval: writes, all or auto")
+		flags.StringVar(&approval, "approval", "writes", "writes asks before changes, all skips approval, auto reviews Shell and high-risk calls")
 		flags.BoolVar(&resume, "c", false, "show saved conversation before accepting a new prompt")
 		flags.BoolVar(&verbose, "verbose", false, "show tool details and model usage")
 	}
@@ -121,6 +122,9 @@ func Run(ctx context.Context, args []string, options cliprot.Options) error {
 	mode := protocol.ApprovalMode(approval)
 	if err := mode.Validate(); err != nil {
 		return err
+	}
+	if mode == protocol.ApprovalAll {
+		fmt.Fprintln(output, "[workspace] --approval all skips confirmation for every enabled tool, including Shell and MCP.")
 	}
 	writer := &lockedWriter{writer: output}
 	return chat(ctx, directory, protocol.OpenOptions{

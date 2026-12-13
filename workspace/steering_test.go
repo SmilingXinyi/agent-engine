@@ -19,6 +19,7 @@ func TestDualTurnPersistsSteeringAndSupportsSingleOverride(t *testing.T) {
 	writeFile(t, filepath.Join(root, "fixture.txt"), []byte("fixture data"))
 	steering := new(loopprot.Steering)
 	var requestIDs []string
+	usage := aiprot.Usage{InputTokens: 100, OutputTokens: 20, ReasoningTokens: 5, TotalTokens: 120, CacheReadTokens: 80, CacheMissTokens: 20}
 	provider := fakeProvider(func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
 		requestIDs = append(requestIDs, request.Metadata[loopprot.MetadataRunID])
 		switch len(requestIDs) {
@@ -30,7 +31,9 @@ func TestDualTurnPersistsSteeringAndSupportsSingleOverride(t *testing.T) {
 				t.Fatalf("invalid steering order: %+v", last)
 			}
 		}
-		return answer("done"), nil
+		response := answer("done")
+		response.Usage = usage
+		return response, nil
 	})
 	instance := openTest(t, root, protocol.OpenOptions{Provider: provider, Hooks: loopprot.Hooks{
 		OnToolEnd: func(context.Context, loopprot.ToolEndInfo) error { return steering.Submit("check the fixture") },
@@ -52,6 +55,15 @@ func TestDualTurnPersistsSteeringAndSupportsSingleOverride(t *testing.T) {
 	for _, event := range events(t, root) {
 		if event.RunID == result.RunID {
 			journal = append(journal, event.Type)
+			if event.Type == protocol.ModelMessage {
+				metrics := event.Data.ModelUsage
+				if metrics == nil || metrics.Model != "test-model" || metrics.RequestID == "" || metrics.ContextTokensEstimate <= 0 {
+					t.Fatalf("missing model response metrics: %+v", metrics)
+				}
+				if event.Data.Message.Text() == "done" && (metrics.Usage == nil || *metrics.Usage != usage) {
+					t.Fatalf("usage not persisted: %+v", metrics)
+				}
+			}
 		}
 	}
 	want := []protocol.EventType{protocol.RunStarted, protocol.UserMessage, protocol.ModelMessage, protocol.ToolStarted, protocol.ToolResult, protocol.UserMessage, protocol.ModelMessage, protocol.RunEnded}

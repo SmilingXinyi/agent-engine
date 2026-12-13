@@ -66,8 +66,12 @@ func (display *runDisplay) attach(options *protocol.OpenOptions) {
 				return err
 			}
 		}
-		display.modelTime += info.Duration
 		display.usage.Add(info.Response.Usage)
+		if info.Request.Metadata[protocol.GuardianMetadataKey] != "" {
+			return nil
+		}
+		// Guardian time is already included in the enclosing tool duration.
+		display.modelTime += info.Duration
 		display.modelDiagnostic = modelFailure(info)
 		if info.Request.Metadata[compressionprot.MetadataPurpose] == compressionprot.PurposeSummary {
 			return nil

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
+
 	"strings"
 	"testing"
 	"time"
@@ -106,8 +106,8 @@ func TestWorkspaceSubagents(t *testing.T) {
 	if err != nil || requests != 6 || len(result.ToolCalls) != 3 || result.Usage.TotalTokens != 0 {
 		t.Fatalf("result=%+v requests=%d err=%v", result, requests, err)
 	}
-	if want := []string{"subagent_locate", "subagent_verify", "read_file", "subagent_locate"}; !reflect.DeepEqual(confirmations, want) {
-		t.Fatalf("approval order %v, want %v", confirmations, want)
+	if len(confirmations) != 0 {
+		t.Fatalf("unexpected approvals %v", confirmations)
 	}
 	metadata := result.ToolCalls[1].Result.Metadata
 	if metadata["subagent_run_id"] == nil || metadata["subagent_run_id"] == result.RunID || metadata["subagent_usage"].(map[string]any)["total_tokens"] != 12 {
@@ -180,16 +180,22 @@ func TestWorkspaceSubagentFailures(t *testing.T) {
 			defer cancel()
 			childRequests, parentRequests := 0, 0
 			instance := openTest(t, root, protocol.OpenOptions{
-				Approval: protocol.ApprovalAll,
-				ConfirmTool: func(_ context.Context, info loopprot.ToolConfirmationInfo) (loopprot.ToolConfirmationDecision, error) {
-					deny := scenario == "deny_parent" || (scenario == "deny_child" && info.Call.Name == "read_file")
-					return loopprot.ToolConfirmationDecision{Approved: !deny}, nil
-				},
+				Approval: protocol.ApprovalAuto,
 				Provider: fakeProvider(func(callCtx context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+					if id := request.Metadata[protocol.GuardianMetadataKey]; id != "" {
+						if (scenario == "deny_parent" && id == "parent") || (scenario == "deny_child" && id == "child") {
+							return answer(`{"outcome":"deny","rationale":"private"}`), nil
+						}
+						t.Fatalf("unexpected review %s", id)
+					}
 					if request.Model != "child" {
 						parentRequests++
 						if parentRequests == 1 {
-							return calls(subagentCall("parent", "subagent_repo", `{"task":"inspect"}`)), nil
+							level := "low"
+							if scenario == "deny_parent" {
+								level = "high"
+							}
+							return calls(subagentCall("parent", "subagent_repo", `{"task":"inspect","risk_level":"`+level+`"}`)), nil
 						}
 						return answer("parent continued"), nil
 					}
@@ -203,7 +209,7 @@ func TestWorkspaceSubagentFailures(t *testing.T) {
 						return aiprot.ModelResponse{}, callCtx.Err()
 					case "deny_child":
 						if childRequests == 1 {
-							return calls(subagentCall("child", "read_file", `{"path":"private.txt"}`)), nil
+							return calls(subagentCall("child", "read_file", `{"path":"private.txt","risk_level":"high"}`)), nil
 						}
 						results := request.Messages[len(request.Messages)-1].ToolResults()
 						if len(results) != 1 || !results[0].IsError || strings.Contains(results[0].Text(), "must remain unread") {
