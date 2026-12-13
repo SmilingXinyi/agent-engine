@@ -66,6 +66,18 @@ func TestInitAndArgumentErrors(t *testing.T) {
 	}
 }
 
+func TestAllWarnsBeforeChat(t *testing.T) {
+	t.Setenv("AGENT_LLM_BASE_URL", "http://127.0.0.1:1/v1")
+	var output bytes.Buffer
+	options := cliprot.Options{Input: io.NopCloser(strings.NewReader("/exit\n")), Output: &output}
+	if err := Run(t.Context(), []string{"chat", "--approval", "all", project(t)}, options); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), "--approval all skips confirmation") {
+		t.Fatal(output.String())
+	}
+}
+
 func TestVersionCommand(t *testing.T) {
 	var output bytes.Buffer
 	options := cliprot.Options{Input: io.NopCloser(strings.NewReader("")), Output: &output}
@@ -464,6 +476,7 @@ func TestChatShellPurposeApprovalAndHistory(t *testing.T) {
 		name, answer, status string
 	}{
 		{name: "approve", answer: "y", status: "succeeded"},
+		{name: "auto", status: "succeeded"},
 		{name: "deny", answer: "n", status: "denied"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -473,12 +486,21 @@ func TestChatShellPurposeApprovalAndHistory(t *testing.T) {
 			}
 			const purpose = "验证工作区可以生成结果文件"
 			const command = "printf verified > review-note"
-			arguments, err := json.Marshal(map[string]string{"command": command, "purpose": purpose})
+			params := map[string]string{"command": command, "purpose": purpose}
+			auto := test.name == "auto"
+			if auto {
+				params["risk_level"] = "low"
+			}
+			arguments, err := json.Marshal(params)
 			if err != nil {
 				t.Fatal(err)
 			}
-			requests := 0
+			requests, reviews := 0, 0
 			options := protocol.OpenOptions{Provider: cliProvider(func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+				if request.Metadata[protocol.GuardianMetadataKey] != "" {
+					reviews++
+					return aiprot.ModelResponse{Complete: true, Message: aiprot.TextMessage(aiprot.RoleAssistant, `{"outcome":"allow","rationale":"internal review"}`)}, nil
+				}
 				requests++
 				if requests == 1 {
 					if len(request.Tools) != 1 || request.Tools[0].Name != "shell" {
@@ -496,6 +518,9 @@ func TestChatShellPurposeApprovalAndHistory(t *testing.T) {
 				}
 				return aiprot.ModelResponse{Message: aiprot.TextMessage(aiprot.RoleAssistant, "done")}, nil
 			})}
+			if auto {
+				options.Approval = protocol.ApprovalAuto
+			}
 			var output bytes.Buffer
 			input := io.NopCloser(strings.NewReader("check Shell\n" + test.answer + "\n/exit\n"))
 			if err := chat(t.Context(), root, options, input, &output, nil); err != nil {
@@ -503,12 +528,12 @@ func TestChatShellPurposeApprovalAndHistory(t *testing.T) {
 			}
 			transcript := output.String()
 			approval := "Execute shell · " + purpose + "\nCommand: \"" + command + "\""
-			if !strings.Contains(transcript, approval) ||
+			if strings.Contains(transcript, approval) == auto || strings.Contains(transcript, "internal review") || (auto && reviews != 1) ||
 				!strings.Contains(transcript, "[tool] shell · "+purpose+" · "+test.status+" · ") {
 				t.Fatal(transcript)
 			}
 			content, err := os.ReadFile(filepath.Join(root, "review-note"))
-			if test.name == "approve" {
+			if test.status == "succeeded" {
 				if err != nil || string(content) != "verified" {
 					t.Fatalf("file=%q err=%v", content, err)
 				}

@@ -325,7 +325,7 @@ func TestIndependentWorkspacesAndReopen(t *testing.T) {
 }
 
 func TestFileToolApprovalAndExclusion(t *testing.T) {
-	for _, mode := range []string{"approve", "deny", "disabled", "read", "all-read", "auto"} {
+	for _, mode := range []string{"approve", "deny", "disabled", "read", "all-read", "all", "auto"} {
 		t.Run(mode, func(t *testing.T) {
 			root := newProject(t)
 			writeFile(t, filepath.Join(root, "note"), []byte("original"))
@@ -341,8 +341,9 @@ func TestFileToolApprovalAndExclusion(t *testing.T) {
 			}}
 			if mode == "auto" {
 				options.Approval = protocol.ApprovalAuto
+				arguments = json.RawMessage(`{"path":"note","content":"changed","risk_level":"medium"}`)
 			}
-			if mode == "all-read" {
+			if strings.HasPrefix(mode, "all") {
 				options.Approval = protocol.ApprovalAll
 			}
 			options.Provider = fakeProvider(func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
@@ -367,7 +368,7 @@ func TestFileToolApprovalAndExclusion(t *testing.T) {
 				t.Fatal(err)
 			}
 			wantApprovals := 1
-			if mode == "disabled" || mode == "read" || mode == "auto" {
+			if mode == "disabled" || mode == "read" || mode == "auto" || strings.HasPrefix(mode, "all") {
 				wantApprovals = 0
 			}
 			if approvals != wantApprovals {
@@ -377,7 +378,7 @@ func TestFileToolApprovalAndExclusion(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			changed := mode == "approve" || mode == "auto"
+			changed := mode == "approve" || mode == "auto" || mode == "all"
 			if (string(content) == "changed") != changed {
 				t.Fatalf("disk=%s", content)
 			}
@@ -502,7 +503,7 @@ func TestPersistenceFailureStopsInstanceBeforeTool(t *testing.T) {
 	writeFile(t, filepath.Join(root, ".agents/tools.yaml"), []byte("{\"builtinTools\":{\"write_file\":{}}}"))
 	var instance *Workspace
 	requests := 0
-	instance = openTest(t, root, protocol.OpenOptions{Approval: protocol.ApprovalAuto, Provider: fakeProvider(func(context.Context, aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+	instance = openTest(t, root, protocol.OpenOptions{Approval: protocol.ApprovalAll, Provider: fakeProvider(func(context.Context, aiprot.ModelRequest) (aiprot.ModelResponse, error) {
 		requests++
 		// Simulate a filesystem failure at model-response persistence.
 		if err := instance.history.file.Close(); err != nil {
@@ -533,7 +534,7 @@ func TestPersistenceFailureStopsInstanceBeforeTool(t *testing.T) {
 func TestFailedResultPersistenceRecoversAsUnknown(t *testing.T) {
 	root := newProject(t)
 	writeFile(t, filepath.Join(root, ".agents/tools.yaml"), []byte("{\"builtinTools\":{\"write_file\":{}}}"))
-	instance := openTest(t, root, protocol.OpenOptions{Approval: protocol.ApprovalAuto, Provider: fakeProvider(func(context.Context, aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+	instance := openTest(t, root, protocol.OpenOptions{Approval: protocol.ApprovalAll, Provider: fakeProvider(func(context.Context, aiprot.ModelRequest) (aiprot.ModelResponse, error) {
 		return calls(
 			aiprot.ToolCall{ID: "first", Name: "write_file", Arguments: json.RawMessage("{\"path\":\"first\",\"content\":\"effect\"}")},
 			aiprot.ToolCall{ID: "second", Name: "write_file", Arguments: json.RawMessage("{\"path\":\"second\",\"content\":\"forbidden\"}")},
@@ -772,7 +773,7 @@ func TestShellDirectoryAndCancellation(t *testing.T) {
 	root := newProject(t)
 	writeFile(t, filepath.Join(root, ".agents/tools.yaml"), []byte("{\"builtinTools\":{\"shell\":{}}}"))
 	requests := 0
-	instance := openTest(t, root, protocol.OpenOptions{Approval: protocol.ApprovalAuto, Provider: fakeProvider(func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+	instance := openTest(t, root, protocol.OpenOptions{Approval: protocol.ApprovalAll, Provider: fakeProvider(func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
 		requests++
 		if requests == 1 {
 			return calls(aiprot.ToolCall{ID: "shell", Name: "shell", Arguments: json.RawMessage("{\"command\":\"pwd\"}")}), nil
@@ -789,7 +790,7 @@ func TestShellDirectoryAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	started := make(chan struct{})
-	cancelled := openTest(t, root, protocol.OpenOptions{Approval: protocol.ApprovalAuto, Provider: fakeProvider(func(context.Context, aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+	cancelled := openTest(t, root, protocol.OpenOptions{Approval: protocol.ApprovalAll, Provider: fakeProvider(func(context.Context, aiprot.ModelRequest) (aiprot.ModelResponse, error) {
 		return calls(aiprot.ToolCall{ID: "wait", Name: "shell", Arguments: json.RawMessage("{\"command\":\"sleep 30\"}")}), nil
 	}), Hooks: loopprot.Hooks{OnToolStart: func(context.Context, loopprot.ToolStartInfo) error { close(started); return nil }}})
 	ctx, cancel := context.WithCancel(t.Context())

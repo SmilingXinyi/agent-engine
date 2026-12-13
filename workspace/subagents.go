@@ -166,6 +166,9 @@ func (workspace *Workspace) registerSubagents(provider aiprot.Provider, roles []
 	child := agent.New(ai.NewClient(provider, aiprot.Hooks{}))
 	workspace.subagents = make(map[string]bool, len(roles))
 	for _, role := range roles {
+		if err := workspace.prepareRiskFields(role.request.Tools); err != nil {
+			return err
+		}
 		role.request.Options.ConfirmTool = workspace.confirm
 		tool, err := subagent.NewTool(child, role.name, role.description, role.request, subagentTimeout)
 		if err != nil {

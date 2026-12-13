@@ -194,7 +194,7 @@ func TestCrashAfterCompletedToolHelper(t *testing.T) {
 		return
 	}
 	instance, err := Open(context.Background(), os.Getenv("WORKSPACE_CRASH_ROOT"), protocol.OpenOptions{
-		Approval: protocol.ApprovalAuto,
+		Approval: protocol.ApprovalAll,
 		Provider: fakeProvider(func(context.Context, aiprot.ModelRequest) (aiprot.ModelResponse, error) {
 			return calls(
 				aiprot.ToolCall{ID: "first", Name: "write_file", Arguments: json.RawMessage("{\"path\":\"first\",\"content\":\"completed\"}")},

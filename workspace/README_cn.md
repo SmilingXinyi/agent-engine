@@ -77,11 +77,19 @@ stdio 默认工作目录是项目根目录；相对 `dir` 和包含路径分隔�
 
 `workspace.yaml` 可选填 `model`，默认沿用父 Workspace 模型。`prompt.md` 可省略，子运行会读取项目根目录 `AGENTS.md` 中的规则。`tools.yaml` 从父 Workspace 已启用的 `read_file` 和 `list_directory` 中至少选一个，沿用它们的项目根目录和限制。
 
-父模型根据职责说明委派，填写任务及必要背景。每次启动新的子运行，父轮同步等待。在所有角色间每轮最多委派两次，每次最多 6 次模型调用和 60 秒。默认审批模式直接允许只读委派，全量审批模式分别确认委派和子工具调用。委派参数和最终结果随父对话保存在历史中，工具结果元数据包含子运行 ID 和用量。子模型的中间消息留在本次运行中。
+父模型根据职责说明委派，填写任务及必要背景。每次启动新的子运行，父轮同步等待。在所有角色间每轮最多委派两次，每次最多 6 次模型调用和 60 秒。默认审批模式直接允许只读委派。子工具调用沿用当前审批模式。委派参数和最终结果随父对话保存在历史中，工具结果元数据包含子运行 ID 和用量。子模型的中间消息留在本次运行中。
 
 ## 确认与资源边界
 
-`ApprovalWrites` 是默认策略：内置 `read_file`、`list_directory` 和本地 `get_skill` 直接执行；写入、补丁、Shell、所有 MCP 调用逐次确认。即使 MCP 工具名字与未启用的内置读取工具相同，也需要确认。`ApprovalAll` 确认每个工具；`ApprovalAuto` 自动执行已启用工具。确认由调用方的 ConfirmTool 回调提供；未提供回调时拒绝需要确认的调用。拒绝作为工具错误反馈模型，允许它继续处理。
+`ApprovalWrites` 是默认策略：内置 `read_file`、`list_directory` 和本地 `get_skill` 直接执行；写入、补丁、Shell、所有 MCP 调用逐次确认。即使 MCP 工具名字与未启用的内置读取工具相同，也需要确认。人工确认由调用方的 `ConfirmTool` 提供。缺少回调时拒绝需要人工确认的调用。
+
+**升级提醒** 旧版 `ApprovalAll` 逐次确认，新版免审批执行所有已启用的工具。旧版 `ApprovalAuto` 的行为已移到 `ApprovalAll`。
+
+`ApprovalAuto` 要求模型在每次工具调用前标注 `risk_level`。普通读取为 `low`，可恢复的写入、代码修改和补丁为 `medium`，删除资源、修改系统服务及难以撤销的操作为 `high`。执行前会移除该字段。与工具原有参数重名时，审批字段前加下划线。
+
+- 所有 Shell 调用、高风险调用、缺失或无效的等级都交给 Guardian。工具名和 `action`、`operation`、`method` 中的常见删除或服务变更动词也会触发审查。其余调用直接执行，包括 MCP。模型和动词匹配都可能漏判，只启用可信工具。
+- 每次审查使用当前工作区模型单独请求一次，提供本轮用户指令、已应用的追加指令和待执行操作，不提供工具。要求模型对删除和服务变更核实具体授权。审查回复不加入主对话，返回的用量以 `guardian` 单独记录。拒绝原因作为工具错误反馈给主模型。
+- 模型需支持 JSON Schema 输出。审查失败、格式无效或 30 秒超时会回退到人工确认。整轮取消或超时会停止执行。
 
 文件工具使用已有根目录限制。Shell 工作目录不是沙箱，MCP 和 Shell 继承服务进程的权限与环境。不同 workspace 是配置与上下文隔离，不是操作系统隔离。
 
@@ -96,7 +104,9 @@ stdio 默认工作目录是项目根目录；相对 `dir` 和包含路径分隔�
 {"version":1,"sequence":2,"time":"2026-11-04T00:00:01Z","type":"user_message","run_id":"run_example","data":{"message":{"role":"user","parts":[{"type":"text","text":"你好"}]}}}
 ~~~
 
-事件类型为 `run_started`、`user_message`、`model_message`、`tool_started`、`tool_result`、`run_ended`、`context_reset`。消息直接复用 SDK 协议；工具参数的原始 JSON 和扩展数据的大整数不会经过 float64 转换。错误诊断只记录通用运行状态，不序列化模型配置、HTTP headers 或认证信息；用户消息、模型消息及工具输出会原样进入历史。
+事件类型为 `run_started`、`user_message`、`model_message`、`model_usage`、`tool_started`、`tool_result`、`run_ended`、`context_reset`。消息直接复用 SDK 协议；工具参数的原始 JSON 和扩展数据的大整数不会经过 float64 转换。错误诊断只记录通用运行状态，不序列化模型配置、HTTP headers 或认证信息；用户消息、模型消息及工具输出会原样进入历史。
+
+每条新写入的 `model_message` 在 `data.model_usage` 记录模型、请求 ID 和上下文 Token 估算。供应商提供用量时，`usage` 记录输入、输出、推理、总量及可用的缓存用量。摘要等独立请求的用量写入 `model_usage` 事件。可以按 `run_id` 汇总实际用量。历史事件可以缺少这些字段。
 
 用户消息在请求模型前同步落盘，模型消息在分发工具前落盘。批准后，实际工具执行前记录 `tool_started`，返回结果后立即同步记录。每条事件只写增量，不重写全量历史；写入或同步失败立即阻止该实例后续调用，必须退出重开。新建目录权限 `0700`、配置及状态文件 `0600`，已有文件权限不改写。
 

@@ -21,6 +21,7 @@ import (
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
 	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
 	"github.com/SmilingXinyi/agent-engine/ai-tools/shell"
+	"github.com/SmilingXinyi/agent-engine/compression"
 	compressionprot "github.com/SmilingXinyi/agent-engine/compression/protocol"
 	mcpruntime "github.com/SmilingXinyi/agent-engine/mcp-runtime"
 	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
@@ -36,6 +37,9 @@ type Workspace struct {
 	readOnly      map[string]bool
 	subagents     map[string]bool
 	agent         *agent.Agent
+	guardian      *ai.Client
+	riskFields    map[string]string
+	turnPrompts   []string
 	history       *history
 	lock          *os.File
 	runtime       *mcpruntime.Runtime
@@ -114,6 +118,9 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 	lifetime, stop := context.WithCancel(ctx)
 	workspace := &Workspace{root: root, config: config, options: options, tools: tools, lock: lock, lifetime: lifetime, stopLifetime: stop}
 	lock = nil // Workspace now owns the lock.
+	if options.Approval == protocol.ApprovalAuto {
+		workspace.riskFields = make(map[string]string)
+	}
 	workspace.readOnly = make(map[string]bool)
 	for _, tool := range tools {
 		switch tool.Definition.Name {
@@ -158,6 +165,9 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 		}
 		seen[tool.Definition.Name] = true
 	}
+	if err := workspace.prepareRiskFields(workspace.tools); err != nil {
+		return nil, err
+	}
 	workspace.system = fmt.Sprintf("You are a local workspace assistant. Workspace root: %s\nFile tool paths are relative to this root. Shell and MCP are not sandboxed. Verify tool outcomes before reporting success.", root)
 	if instructions != "" {
 		workspace.system += "\n\n" + instructions
@@ -169,15 +179,33 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 		return errors.Join(ctx.Err(), workspace.history.healthy())
 	}
 	recordResponse := func(_ context.Context, info aiprot.ResponseInfo) error {
-		if info.Error != nil || len(info.Response.Message.Parts) == 0 ||
-			info.Request.Metadata[compressionprot.MetadataPurpose] == compressionprot.PurposeSummary {
+		purpose := info.Request.Metadata[compressionprot.MetadataPurpose]
+		if info.Request.Metadata[protocol.GuardianMetadataKey] != "" {
+			purpose = "guardian"
+		}
+		hasMessage := purpose != "guardian" && info.Error == nil && len(info.Response.Message.Parts) > 0 && purpose != compressionprot.PurposeSummary
+		hasUsage := info.Response.Usage != (aiprot.Usage{})
+		if !hasMessage && !hasUsage {
 			return nil
+		}
+		modelUsage := protocol.ModelUsageData{
+			Model: info.Request.Model, RequestID: info.RequestID, Purpose: purpose,
+			ContextTokensEstimate: compression.MeasureRequest(info.Request),
+		}
+		if hasUsage {
+			modelUsage.Usage = &info.Response.Usage
+		}
+		data := protocol.EventData{ModelUsage: &modelUsage}
+		runID := workspace.history.runID()
+		if !hasMessage {
+			return workspace.history.append(protocol.ModelUsage, runID, data)
 		}
 		message := info.Response.Message.Clone()
 		if message.Role == "" {
 			message.Role = aiprot.RoleAssistant
 		}
-		return workspace.history.append(protocol.ModelMessage, workspace.history.runID(), protocol.EventData{Message: &message})
+		data.Message = &message
+		return workspace.history.append(protocol.ModelMessage, runID, data)
 	}
 	client := ai.NewClient(provider, aiprot.Hooks{
 		OnRequest: []aiprot.RequestHook{guardRequest},
@@ -189,6 +217,7 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 		}},
 	})
 	workspace.agent = agent.New(client)
+	workspace.guardian = client
 	return workspace, nil
 }
 
@@ -244,6 +273,8 @@ func (workspace *Workspace) ExecuteTurn(ctx context.Context, prompt string, opti
 		close(done)
 		workspace.mu.Unlock()
 	}()
+	workspace.turnPrompts = []string{prompt}
+	defer func() { workspace.turnPrompts = nil }()
 	var currentCallID string
 	delegations := 0
 	tools := make([]loopprot.Tool, len(workspace.tools))
@@ -309,6 +340,7 @@ func (workspace *Workspace) ExecuteTurn(ctx context.Context, prompt string, opti
 				return err
 			}
 		}
+		workspace.turnPrompts = append(workspace.turnPrompts, info.Message.Text())
 		return workspace.history.append(protocol.UserMessage, info.RunID, protocol.EventData{Message: &info.Message})
 	}
 	result, err = workspace.agent.Execute(runCtx, agentprot.Request{
@@ -342,13 +374,23 @@ func (workspace *Workspace) confirm(ctx context.Context, info loopprot.ToolConfi
 	if err := errors.Join(ctx.Err(), workspace.history.healthy()); err != nil {
 		return loopprot.ToolConfirmationDecision{}, err
 	}
-	mode := workspace.options.Approval
-	if mode == protocol.ApprovalAuto {
+	switch workspace.options.Approval {
+	case protocol.ApprovalAll:
 		return loopprot.ToolConfirmationDecision{Approved: true}, nil
-	}
-	// Classification comes from local tool provenance, not an MCP-chosen name.
-	if mode != protocol.ApprovalAll && workspace.readOnly[info.Call.Name] {
-		return loopprot.ToolConfirmationDecision{Approved: true}, nil
+	case "", protocol.ApprovalWrites:
+		// Only locally registered read-only tools bypass confirmation.
+		if workspace.readOnly[info.Call.Name] {
+			return loopprot.ToolConfirmationDecision{Approved: true}, nil
+		}
+	case protocol.ApprovalAuto:
+		decision, err := workspace.autoReview(ctx, info)
+		if err == nil {
+			return decision, nil
+		}
+		if fatal := errors.Join(ctx.Err(), workspace.history.healthy()); fatal != nil {
+			return loopprot.ToolConfirmationDecision{}, fatal
+		}
+		workspace.warn("Guardian review unavailable. Manual approval required.")
 	}
 	if workspace.options.ConfirmTool == nil {
 		return loopprot.ToolConfirmationDecision{Reason: "no approval callback supplied"}, nil

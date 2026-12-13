@@ -13,6 +13,9 @@ import (
 
 const FormatVersion = 1
 
+// GuardianMetadataKey identifies independent approval requests in model hooks.
+const GuardianMetadataKey = "guardian_tool_call_id"
+
 type ApprovalMode string
 
 const (
@@ -80,6 +83,7 @@ const (
 	RunStarted   EventType = "run_started"
 	UserMessage  EventType = "user_message"
 	ModelMessage EventType = "model_message"
+	ModelUsage   EventType = "model_usage"
 	ToolStarted  EventType = "tool_started"
 	ToolResult   EventType = "tool_result"
 	RunEnded     EventType = "run_ended"
@@ -96,7 +100,17 @@ type Event struct {
 	Data     EventData `json:"data"`
 }
 
+// ModelUsageData describes a single model response. Usage is omitted when unavailable.
+type ModelUsageData struct {
+	Model                 string        `json:"model"`
+	RequestID             string        `json:"request_id"`
+	ContextTokensEstimate int           `json:"context_tokens_estimate"`
+	Purpose               string        `json:"purpose,omitempty"`
+	Usage                 *aiprot.Usage `json:"usage,omitempty"`
+}
+
 type EventData struct {
+	ModelUsage *ModelUsageData     `json:"model_usage,omitempty"`
 	Message    *aiprot.Message     `json:"message,omitempty"`
 	ToolCallID string              `json:"tool_call_id,omitempty"`
 	StopReason loopprot.StopReason `json:"stop_reason,omitempty"`
