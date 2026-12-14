@@ -13,6 +13,7 @@ import (
 	ai "github.com/SmilingXinyi/agent-engine/ai-sdk"
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
+	mcpprot "github.com/SmilingXinyi/agent-engine/mcp-runtime/protocol"
 	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 	"gopkg.in/yaml.v3"
 )
@@ -46,41 +47,29 @@ func Configure(ctx context.Context, directory string, options protocol.Configure
 	if err == nil && !info.IsDir() {
 		return false, fmt.Errorf("workspace metadata must be a real directory: %s", agents)
 	}
-	mcpName, err := workspaceMCPConfigName(agents)
-	if err != nil {
-		return false, err
-	}
-
 	existingMCPPopulated := false
 	snapshots := make(map[string]*string, len(configTemplates))
 	var input strings.Builder
 	fmt.Fprintf(&input, "Project directory name: %s\n\nConfiguration templates:\n", filepath.Base(root))
 	for _, file := range configTemplates {
-		name := file.name
-		if name == mcpConfigName {
-			name = mcpName
-		}
-		path := filepath.Join(agents, name)
+		path := filepath.Join(agents, file.name)
 		snapshot, err := readConfigSnapshot(path)
 		if err != nil {
 			return false, err
 		}
-		if snapshot == nil && (name == workspaceConfigName || name == toolsConfigName) {
+		if snapshot == nil && (file.name == workspaceConfigName || file.name == toolsConfigName) {
 			if _, err := protocol.ReadYAMLConfig(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return false, err
 			}
 		}
 		snapshots[file.name] = snapshot
 		fmt.Fprintf(&input, "\n%s (exists: %t)\n%s\n", file.name, snapshot != nil, file.content)
-		if name == legacyMCPConfigName {
-			fmt.Fprintln(&input, "This project reads a legacy MCP file. Omit mcp.json and describe any suggestions in missing.")
-		}
 		if snapshot != nil {
 			switch file.name {
 			case promptName, toolsConfigName:
 				fmt.Fprintf(&input, "Current %s:\n%s\n", file.name, *snapshot)
 			case mcpConfigName:
-				mcp, err := decodeMCPConfig(name, []byte(*snapshot))
+				mcp, err := mcpprot.ParseConfig(*snapshot)
 				existingMCPPopulated = err == nil && len(mcp.Servers) > 0
 				if err == nil {
 					fmt.Fprintf(&input, "Existing MCP server names: %q\n", mcp.ServerNames())
@@ -171,9 +160,6 @@ func Configure(ctx context.Context, directory string, options protocol.Configure
 				continue
 			}
 			after = file.content
-		}
-		if file.name == mcpConfigName && mcpName == legacyMCPConfigName {
-			return false, fmt.Errorf("configuration proposal cannot replace legacy %s; edit it directly", legacyMCPConfigName)
 		}
 		if file.name == mcpConfigName && before != nil {
 			if *before == after {
@@ -313,7 +299,7 @@ func validateConfigChange(root, name, content string) error {
 		})
 		return err
 	case mcpConfigName:
-		_, err := decodeMCPConfig(name, []byte(content))
+		_, err := mcpprot.ParseConfig(content)
 		return err
 	}
 	return nil
@@ -365,15 +351,6 @@ func applyConfigChanges(ctx context.Context, agents string, changes []protocol.C
 	}()
 	for index, change := range changes {
 		path := filepath.Join(agents, change.Name)
-		if change.Name == mcpConfigName && change.Before == nil {
-			name, err := workspaceMCPConfigName(agents)
-			if err != nil {
-				return err
-			}
-			if name == legacyMCPConfigName {
-				return fmt.Errorf("%s appeared during review; run configure again", legacyMCPConfigName)
-			}
-		}
 		current, err := readConfigSnapshot(path)
 		if err != nil {
 			return err

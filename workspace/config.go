@@ -19,7 +19,6 @@ const (
 	workspaceConfigName = "workspace.yaml"
 	toolsConfigName     = "tools.yaml"
 	mcpConfigName       = "mcp.json"
-	legacyMCPConfigName = "mcp.yaml"
 	promptName          = "prompt.md"
 )
 
@@ -91,8 +90,7 @@ func Init(directory string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, lock.Close()) }()
-	mcpName, err := workspaceMCPConfigName(agents)
-	if err != nil {
+	if err := regularOrMissing(filepath.Join(agents, mcpConfigName)); err != nil {
 		return err
 	}
 	// Check legacy files before creating templates that would shadow them.
@@ -102,9 +100,6 @@ func Init(directory string) (err error) {
 		}
 	}
 	for _, config := range configTemplates {
-		if config.name == mcpConfigName && mcpName == legacyMCPConfigName {
-			continue
-		}
 		path := filepath.Join(agents, config.name)
 		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if errors.Is(err, os.ErrExist) {
@@ -179,21 +174,13 @@ func loadResources(root, instructions string, askUser toolsprot.AskUserFunc) ([]
 	if err != nil {
 		return nil, mcpprot.Config{}, "", fmt.Errorf("%s: %w", toolsConfigName, err)
 	}
-	mcpName, err := workspaceMCPConfigName(agents)
-	if err != nil {
+	mcpPath := filepath.Join(agents, mcpConfigName)
+	if err := regularOrMissing(mcpPath); err != nil {
 		return nil, mcpprot.Config{}, "", err
 	}
-	mcpPath := filepath.Join(agents, mcpName)
-	mcpConfig := mcpprot.Config{Servers: map[string]mcpprot.ServerConfig{}}
-	content, err = os.ReadFile(mcpPath)
+	mcpConfig, err := mcpprot.LoadConfig(mcpPath)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, mcpConfig, "", err
-	}
-	if err == nil {
-		mcpConfig, err = decodeMCPConfig(mcpName, content)
-		if err != nil {
-			return nil, mcpConfig, "", fmt.Errorf("%s: %w", mcpPath, err)
-		}
 	}
 	bindMCPPaths(mcpConfig, root)
 	skills, err := agentskill.Load(filepath.Join(agents, "skills"))
@@ -262,24 +249,6 @@ func buildTools(root string, content []byte, askUser toolsprot.AskUserFunc) ([]l
 	return aitools.BuildWithDependencies(config, toolsprot.Dependencies{AskUser: askUser})
 }
 
-func workspaceMCPConfigName(agents string) (string, error) {
-	for _, name := range []string{mcpConfigName, legacyMCPConfigName} {
-		path := filepath.Join(agents, name)
-		info, err := os.Lstat(path)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return "", err
-		}
-		if !info.Mode().IsRegular() {
-			return "", fmt.Errorf("configuration must be a regular file: %s", path)
-		}
-		return name, nil
-	}
-	return mcpConfigName, nil
-}
-
 // LoadMCPConfig reads an MCP JSON file. For a file under .agents, stdio paths
 // use the project root just as they do when opening a workspace. Other files
 // retain the MCP runtime's ordinary working-directory rules.
@@ -312,18 +281,4 @@ func bindMCPPaths(config mcpprot.Config, root string) {
 		}
 		config.Servers[name] = server
 	}
-}
-
-func decodeMCPConfig(name string, content []byte) (mcpprot.Config, error) {
-	if name == mcpConfigName {
-		return mcpprot.ParseConfig(string(content))
-	}
-	var config mcpprot.Config
-	if err := protocol.DecodeYAML(content, &config); err != nil {
-		return config, err
-	}
-	if config.Servers == nil {
-		return config, fmt.Errorf("expected an mcpServers mapping")
-	}
-	return config, config.Validate()
 }
