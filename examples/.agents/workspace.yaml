@@ -1,4 +1,2 @@
-modelMaxRetries: 2
-maxSteps: 40
-maxHistoryRounds: 10
-timeoutSeconds: 900
+# Inherit the Workspace runtime defaults.
+{}
