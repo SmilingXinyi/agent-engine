@@ -16,6 +16,7 @@ import (
 
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
+	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
 	"github.com/SmilingXinyi/agent-engine/workspace"
 	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 	"github.com/charmbracelet/x/term"
@@ -120,6 +121,39 @@ func typeKeys(t *testing.T, master *os.File, text string) {
 	t.Helper()
 	if _, err := io.WriteString(master, text); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTerminalQuestionAnswers(t *testing.T) {
+	choices := []string{"YAML", "JSON"}
+	for _, test := range []struct {
+		name    string
+		choices []string
+		answer  string
+		want    string
+	}{
+		{"number", choices, "2", "JSON"},
+		{"alternative", choices, "TOML", "TOML"},
+		{"unlisted number", choices, "42", "42"},
+		{"no choices", nil, "2", "2"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			master, slave, transcript := terminalPair(t)
+			input := newChatInput(slave, slave)
+			t.Cleanup(input.Close)
+			ask := terminalQuestion(input, slave, &runDisplay{})
+			result := make(chan inputLine, 1)
+			go func() {
+				text, err := ask(t.Context(), toolsprot.UserQuestion{Question: "Format?", Choices: test.choices})
+				result <- inputLine{text: text, err: err}
+			}()
+			transcript.wait(t, "Answer")
+			typeKeys(t, master, test.answer+"\r")
+			line := readResult(t, result)
+			if line.err != nil || line.text != test.want {
+				t.Fatalf("answer=%q err=%v, want %q", line.text, line.err, test.want)
+			}
+		})
 	}
 }
 

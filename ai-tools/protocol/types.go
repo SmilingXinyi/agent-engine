@@ -79,6 +79,7 @@ type Dependencies struct {
 	AskUser AskUserFunc
 }
 
+// AskUserFunc returns the user's reply, which may be a suggested choice or free text.
 type AskUserFunc func(context.Context, UserQuestion) (string, error)
 
 type UserQuestion struct {

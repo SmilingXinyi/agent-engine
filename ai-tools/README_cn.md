@@ -56,6 +56,8 @@ Shell 的 `Dir` 是初始工作目录，并不限制命令的文件访问范围�
 
 启用 `ask_user` 时通过 `BuildWithDependencies` 注入 `protocol.Dependencies.AskUser`，或直接使用 `interaction.NewAskUserTool`。调用方负责呈现问题并遵守 context 取消。禁用工具时无需提供回调。
 
+`choices` 可提供 2 到 8 个建议选项。即使提供了选项，用户也可以自由回答或追问。工具会将回调返回的文本原样交给模型，空白回答会被拒绝。
+
 ### 子 Agent 工具
 
 调用方通过 `subagent.NewTool` 注入 Agent、工具名称、描述、请求模板和超时。工具接收 `task` 和可选 `context`，每次从空历史同步执行一次。结果正文包含状态和最多 2 KiB 的内容，元数据包含 `subagent_run_id` 和 `subagent_usage`。审批与工具权限通过请求模板传入。Workspace 的目录配置见 [子 Agent 配置](../workspace/README_cn.md#子-agent-配置)。
