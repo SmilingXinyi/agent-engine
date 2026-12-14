@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
@@ -358,5 +359,101 @@ func TestNonJSONMessageOptionFailsBeforeSending(t *testing.T) {
 		request.Messages[0].ProviderOptions = map[string]any{"vendor_extension": func() {}}
 		_, err := provider.Generate(context.Background(), request)
 		requireFailure(t, err, protocol.ErrorInvalidRequest)
+	}
+}
+
+func TestImageInputPreservesUserRole(t *testing.T) {
+	const imageData = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jpM8AAAAASUVORK5CYII="
+	const imageURL = "data:image/png;base64," + imageData
+	for _, test := range []struct {
+		api   APIType
+		field string
+		want  string
+	}{
+		{APITypeChatCompletions, "messages", `[{"role":"user","content":[{"type":"image_url","image_url":{"url":"` + imageURL + `"}}]}]`},
+		{APITypeResponsesAPI, "input", `[{"type":"message","role":"user","content":[{"type":"input_image","image_url":"` + imageURL + `"}]}]`},
+	} {
+		t.Run(string(test.api), func(t *testing.T) {
+			provider := testProvider(t, Config{APIType: test.api}, func(request *http.Request) (*http.Response, error) {
+				assertRequestItems(t, request, test.field, test.want)
+				if test.api == APITypeResponsesAPI {
+					return testHTTPResponse(http.StatusOK, `{"status":"completed","output":[]}`), nil
+				}
+				return testHTTPResponse(http.StatusOK, `{"choices":[{"message":{"content":"OK"},"finish_reason":"stop"}]}`), nil
+			})
+			request := testRequest()
+			request.Messages = []protocol.Message{{Role: protocol.RoleUser, Parts: []protocol.ContentPart{
+				{Type: protocol.ContentImage, Media: &protocol.MediaContent{MIMEType: "image/png", Data: imageData}},
+			}}}
+			if _, err := provider.Generate(context.Background(), request); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestResponsesToolImagePreservesResultContent(t *testing.T) {
+	provider := testProvider(t, Config{APIType: APITypeResponsesAPI}, func(request *http.Request) (*http.Response, error) {
+		assertRequestItems(t, request, "input", `[
+			{"type":"function_call","call_id":"call","name":"render","arguments":"{}"},
+			{"type":"function_call_output","call_id":"call","output":[
+				{"type":"input_text","text":"before"},
+				{"type":"input_image","image_url":"https://example.com/image.png","detail":"low"},
+				{"type":"input_text","text":"after"}
+			]}
+		]`)
+		return testHTTPResponse(http.StatusOK, `{"status":"completed","output":[]}`), nil
+	})
+	if !slices.Contains(provider.Capabilities().ToolResultContent, protocol.ContentImage) {
+		t.Fatal("Responses adapter should advertise native tool result images")
+	}
+	request := testRequest()
+	call := protocol.ToolCall{ID: "call", Name: "render", Arguments: json.RawMessage(`{}`)}
+	result := protocol.ToolResult{ToolCallID: call.ID, ToolName: call.Name, Content: []protocol.ContentPart{
+		{Type: protocol.ContentText, Text: "before"},
+		{Type: protocol.ContentImage, Media: &protocol.MediaContent{URL: "https://example.com/image.png", Detail: "low"}},
+		{Type: protocol.ContentText, Text: "after"},
+	}}
+	request.Messages = []protocol.Message{
+		{Role: protocol.RoleAssistant, Parts: []protocol.ContentPart{{Type: protocol.ContentToolCall, ToolCall: &call}}},
+		{Role: protocol.RoleTool, Parts: []protocol.ContentPart{{Type: protocol.ContentToolResult, ToolResult: &result}}},
+	}
+	if _, err := provider.Generate(context.Background(), request); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestChatCompletionsRejectsToolImageBeforeSending(t *testing.T) {
+	provider := testProvider(t, Config{APIType: APITypeChatCompletions}, func(*http.Request) (*http.Response, error) {
+		t.Fatal("tool image sent to a text-only tool result field")
+		return nil, nil
+	})
+	if slices.Contains(provider.Capabilities().ToolResultContent, protocol.ContentImage) {
+		t.Fatal("Chat Completions adapter should advertise only text tool results")
+	}
+	request := testRequest()
+	result := protocol.ToolResult{ToolCallID: "call", ToolName: "render", Content: []protocol.ContentPart{
+		{Type: protocol.ContentImage, Media: &protocol.MediaContent{URL: "https://example.com/image.png"}},
+	}}
+	request.Messages = append(request.Messages, protocol.Message{Role: protocol.RoleTool, Parts: []protocol.ContentPart{{Type: protocol.ContentToolResult, ToolResult: &result}}})
+	_, err := provider.Generate(context.Background(), request)
+	requireFailure(t, err, protocol.ErrorInvalidRequest)
+}
+
+func assertRequestItems(t *testing.T, request *http.Request, field, expected string) {
+	t.Helper()
+	var body map[string]json.RawMessage
+	if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	var got, want []any
+	if err := json.Unmarshal(body[field], &got); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(expected), &want); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("%s = %s, want %s", field, body[field], expected)
 	}
 }

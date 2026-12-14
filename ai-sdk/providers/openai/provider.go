@@ -146,10 +146,13 @@ func (provider *Provider) Name() string { return provider.name }
 
 func (provider *Provider) Capabilities() protocol.Capabilities {
 	input := []protocol.ContentType{protocol.ContentText, protocol.ContentReasoning, protocol.ContentImage, protocol.ContentFile, protocol.ContentToolCall, protocol.ContentProvider}
+	toolResult := []protocol.ContentType{protocol.ContentText}
 	if provider.apiType == APITypeChatCompletions {
 		input = append(input, protocol.ContentAudio)
+	} else {
+		toolResult = append(toolResult, protocol.ContentImage)
 	}
-	return protocol.Capabilities{Streaming: true, Tools: true, Reasoning: true, StructuredOutput: true, InputContent: input, ToolResultContent: []protocol.ContentType{protocol.ContentText}}
+	return protocol.Capabilities{Streaming: true, Tools: true, Reasoning: true, StructuredOutput: true, InputContent: input, ToolResultContent: toolResult}
 }
 
 func (provider *Provider) Generate(ctx context.Context, request protocol.ModelRequest) (result protocol.ModelResponse, err error) {

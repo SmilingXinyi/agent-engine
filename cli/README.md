@@ -93,17 +93,12 @@ The terminal editor supports Unicode and multiline paste. Approval prompts use a
 model: your-model
 baseURL: https://your-provider.example/v1
 apiType: chat_completions
-modelMaxRetries: 2
-loopMode: single
-maxSteps: 40
-maxHistoryRounds: 10
-timeoutSeconds: 900
 ```
 
 - Fields are optional. `model` falls back to `AGENT_MODEL` then `AGENT_LLM_MODEL`, and `baseURL` falls back to `AGENT_LLM_BASE_URL`. `apiType` defaults to `chat_completions` and also accepts `responses_api`.
 - Use `apiKeyEnv` to name the credential variable. When omitted, the CLI checks `AGENT_LLM_TOKEN` then `AGENT_LLM_API_KEY`. Load any `.env` file before starting the CLI.
 - `modelMaxRetries` sets the number of additional attempts for transient model failures. Set it to `0` to disable retries. Use `reasoningEffort` for reasoning effort and `providerOptions` for provider-specific settings.
-- `maxHistoryRounds` limits complete rounds sent to the model. Add `compression: {}` to trim long tool results and summarize older turns. [Compression configuration](../compression/README_cn.md)
+- The CLI inherits Workspace defaults, including context compression and a limit of 200 model calls per turn. Set `turnTimeoutSeconds` for a per-turn execution time limit or `disableCompression: true` to turn compression off. [Workspace defaults](../workspace/README.md#project-configuration)
 
 The system context includes the workspace description, `prompt.md`, root `AGENTS.md`, and skill metadata in that order. Delegation instructions follow when subagents are enabled. Reopen the workspace to load changes. File tools are scoped to the project root. Shell starts in the project root. Shell defaults to 30 seconds, subject to the time remaining in the turn. Add `ask_user: {}` under `builtinTools` to enable interactive questions. [Workspace configuration](../workspace/README.md#project-configuration) · [Built-in tools](../ai-tools/README_cn.md) · [MCP configuration](../mcp-runtime/README_cn.md)
 

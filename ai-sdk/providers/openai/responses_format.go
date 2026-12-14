@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	protocol "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
@@ -165,12 +166,12 @@ func encodeResponsesMessage(message protocol.Message) ([]map[string]any, error) 
 		}
 		items := make([]map[string]any, 0, len(results))
 		for _, result := range results {
-			text, err := responsesToolResultText(result)
+			output, err := encodeResponsesToolOutput(result)
 			if err != nil {
 				return nil, err
 			}
 			item := map[string]any{
-				"type": "function_call_output", "call_id": result.ToolCallID, "output": text,
+				"type": "function_call_output", "call_id": result.ToolCallID, "output": output,
 			}
 			for key, value := range message.ProviderOptions {
 				item[key] = value
@@ -264,13 +265,32 @@ func responsesMessageText(message protocol.Message) (string, error) {
 	return text.String(), nil
 }
 
-func responsesToolResultText(result protocol.ToolResult) (string, error) {
+func encodeResponsesToolOutput(result protocol.ToolResult) (any, error) {
+	hasImage := slices.ContainsFunc(result.Content, func(part protocol.ContentPart) bool {
+		return part.Type == protocol.ContentImage
+	})
+	var output []map[string]any
 	var text strings.Builder
 	for index, part := range result.Content {
-		if part.Type != protocol.ContentText {
-			return "", fmt.Errorf("tool %q result content %d type %q is not supported by Responses API", result.ToolName, index, part.Type)
+		switch part.Type {
+		case protocol.ContentText:
+			if hasImage {
+				output = append(output, map[string]any{"type": "input_text", "text": part.Text})
+			} else {
+				text.WriteString(part.Text)
+			}
+		case protocol.ContentImage:
+			image, err := encodeResponsesImage(part.Media)
+			if err != nil {
+				return nil, fmt.Errorf("encode tool %q result image %d: %w", result.ToolName, index, err)
+			}
+			output = append(output, image)
+		default:
+			return nil, fmt.Errorf("tool %q result content %d type %q is not supported by Responses API", result.ToolName, index, part.Type)
 		}
-		text.WriteString(part.Text)
+	}
+	if hasImage {
+		return output, nil
 	}
 	return text.String(), nil
 }

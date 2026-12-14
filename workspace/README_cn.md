@@ -29,11 +29,6 @@ model: your-model
 baseURL: https://your-provider.example/v1
 apiType: chat_completions
 apiKeyEnv: PROJECT_API_KEY
-modelMaxRetries: 2
-loopMode: single
-maxSteps: 40
-maxHistoryRounds: 10
-timeoutSeconds: 900
 ~~~
 
 - 未指定 `model` 时按 `AGENT_MODEL`、`AGENT_LLM_MODEL` 顺序取值；`baseURL` 回退至 `AGENT_LLM_BASE_URL`。
@@ -42,7 +37,9 @@ timeoutSeconds: 900
 - `modelMaxRetries` 控制暂时性模型请求失败后的追加尝试次数，默认 2 次，设为 0 关闭重试。
 - `reasoningEffort` 设置模型支持的推理强度，`providerOptions` 可传供应商原生字段。
 - `loopMode` 默认为 `single`。设为 `dual` 可为每轮接入同轮引导，CLI 负责管理待执行队列。 [CLI 对话命令](../cli/README_cn.md#命令与快捷键)
-- `maxHistoryRounds` 默认 10，默认作为发送给模型的完整轮数上限。添加 `compression: {}` 可启用工具结果裁剪和旧对话摘要，启用后轮数上限作为摘要触发条件。[压缩配置](../compression/README_cn.md)
+- 单轮默认最多调用模型 200 次，可用 `maxSteps` 覆盖。`turnTimeoutSeconds` 是单轮执行时限，单位为秒。省略或设为 0 时，Workspace 只遵守调用方提供的截止时间。
+- 默认启用压缩。裁剪长工具结果后，估算的上下文达到 32,768 token 预算的 75%，或历史超过 `maxHistoryRounds`（默认 64 组模型回复及其工具结果）时，摘要器会处理可压缩的旧内容。默认保留最近 4–8 组原始记录和当前用户请求。
+- 显式设置 `compression` 会整体覆盖 Workspace 的压缩预设。用 `disableCompression: true` 关闭摘要和工具结果裁剪，此时仅保留 `maxHistoryRounds` 指定的近期记录。已有配置中的显式运行限额继续生效。删除这些字段即可继承新默认值。[压缩配置](../compression/README_cn.md)
 - CLI 从进程环境读取凭据，也可由调用方自行加载。
 - 系统提示由基础 workspace 说明、`.agents/prompt.md` 原文、根目录 `AGENTS.md` 和本地 skills 元数据目录组成。不向上或递归查找其他 `AGENTS.md`；Skill 正文通过 `get_skill` 按需读取。
 - `prompt.md` 可选，缺失或为空时不追加自定义提示词，其他读取错误会导致打开失败。初始化创建空文件，不覆盖已有内容。迁移时把旧配置中的 `systemPrompt` 移到 `.agents/prompt.md`。
@@ -50,7 +47,7 @@ timeoutSeconds: 900
 
 `tools.yaml` 沿用 [ai-tools 的配置字段](../ai-tools/README_cn.md)。只有显式列出的、非禁用工具可见且可执行。初始化显式列出文件工具与 Shell；它们仍受确认策略控制。文件根目录和 Shell 初始目录强制绑定项目根目录；可省略或设为 `""` / `"."`，冲突配置报错。其他工具配额沿用 ai-tools 默认值。
 
-在 `tools.yaml` 设置 `shell.timeoutSeconds` 可调整 Shell 时限，默认 30 秒，受当前轮次剩余时间约束。在 `builtinTools` 添加 `ask_user: {}` 可让模型在交互终端向用户提问。
+在 `tools.yaml` 设置 `shell.timeoutSeconds` 可调整单次 Shell 时限，默认 30 秒。调用方或当前轮带有更早的截止时间时，以更早的为准。在 `builtinTools` 添加 `ask_user: {}` 可让模型在交互终端向用户提问。
 
 `mcp.yaml` 使用 `mcpServers` 映射，字段参见 [mcp-runtime 配置](../mcp-runtime/README_cn.md)。
 
@@ -96,6 +93,8 @@ stdio 默认工作目录是项目根目录；相对 `dir` 和包含路径分隔�
 同一 workspace 通过操作系统文件锁限制为单进程打开，不同 workspace 可以分别运行；锁文件不删除，进程退出会释放锁。不要移动、替换或手工编辑正在使用的状态目录。状态目录及两个状态文件拒绝符号链接。该限制不防御具有相同本机权限的并发外部写入。
 
 ## NDJSON 与中断恢复
+
+Workspace 默认将 MCP 图片保存到 `.agents/state/mcp-media/`。工具结果和历史保存图片引用，下一次模型调用会按 Provider 能力附上本步新图片。支持图片工具输出的 Provider 保留原调用关联，支持用户图片输入的 Provider 在工具回复批次后附图。旧图片保持为历史引用，关闭 Workspace 后文件仍保存在本地。清理这些文件前要考虑已有历史中的引用。
 
 完整执行历史保存在 `.agents/state/history.ndjson`，每行一条 JSON 事件并以换行提交。例如：
 

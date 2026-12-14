@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
 	"github.com/SmilingXinyi/agent-engine/mcp-runtime/protocol"
@@ -15,6 +16,7 @@ import (
 type Runtime struct {
 	Tools    []loopprot.Tool
 	sessions []*sdk.ClientSession
+	images   *os.Root
 }
 
 // Start connects enabled servers in name order and discovers their enabled tools,
@@ -27,6 +29,13 @@ func Start(ctx context.Context, config protocol.Config) (*Runtime, error) {
 		return nil, err
 	}
 	runtime := &Runtime{}
+	if config.ImageDirectory != "" {
+		images, err := openImageDirectory(config.ImageDirectory)
+		if err != nil {
+			return nil, fmt.Errorf("open MCP image directory: %w", err)
+		}
+		runtime.images = images
+	}
 	client := sdk.NewClient(&sdk.Implementation{Name: "agent-engine", Version: "0.1.0"}, nil)
 	seen := make(map[string]bool)
 	for _, name := range config.ServerNames() {
@@ -39,7 +48,7 @@ func Start(ctx context.Context, config protocol.Config) (*Runtime, error) {
 			return nil, errors.Join(fmt.Errorf("connect MCP server %q: %w", name, err), runtime.Close())
 		}
 		runtime.sessions = append(runtime.sessions, session)
-		tools, err := sessionTools(ctx, name, session, server.DisabledTools)
+		tools, err := sessionTools(ctx, name, session, server.DisabledTools, runtime.images)
 		if err != nil {
 			return nil, errors.Join(err, runtime.Close())
 		}
@@ -66,5 +75,9 @@ func (runtime *Runtime) Close() error {
 	}
 	runtime.sessions = nil
 	runtime.Tools = nil
+	if runtime.images != nil {
+		err = errors.Join(err, runtime.images.Close())
+		runtime.images = nil
+	}
 	return err
 }

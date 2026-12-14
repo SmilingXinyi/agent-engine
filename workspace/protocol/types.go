@@ -39,20 +39,25 @@ type TurnOptions struct {
 }
 
 // Config is a workspace-local override of process model settings. APIKeyEnv is
-// an environment variable name, never a credential. Zero limits use defaults.
+// an environment variable name, never a credential. A zero TurnTimeoutSeconds
+// leaves the turn without a workspace-imposed deadline.
+// A non-nil Compression replaces the workspace compression preset.
 type Config struct {
-	LoopMode         LoopMode                `json:"loopMode,omitempty"`
-	Model            string                  `json:"model,omitempty"`
-	BaseURL          string                  `json:"baseURL,omitempty"`
-	APIType          string                  `json:"apiType,omitempty"`
-	APIKeyEnv        string                  `json:"apiKeyEnv,omitempty"`
-	MaxSteps         int                     `json:"maxSteps,omitempty"`
-	MaxHistoryRounds int                     `json:"maxHistoryRounds,omitempty"`
-	TimeoutSeconds   int                     `json:"timeoutSeconds,omitempty"`
-	ModelMaxRetries  *int                    `json:"modelMaxRetries,omitempty"`
-	ReasoningEffort  string                  `json:"reasoningEffort,omitempty"`
-	ProviderOptions  map[string]any          `json:"providerOptions,omitempty"`
-	Compression      *compressionprot.Config `json:"compression,omitempty"`
+	LoopMode           LoopMode                `json:"loopMode,omitempty"`
+	Model              string                  `json:"model,omitempty"`
+	BaseURL            string                  `json:"baseURL,omitempty"`
+	APIType            string                  `json:"apiType,omitempty"`
+	APIKeyEnv          string                  `json:"apiKeyEnv,omitempty"`
+	MaxSteps           int                     `json:"maxSteps,omitempty"`
+	MaxHistoryRounds   int                     `json:"maxHistoryRounds,omitempty"`
+	TurnTimeoutSeconds int                     `json:"turnTimeoutSeconds,omitempty"`
+	ModelMaxRetries    *int                    `json:"modelMaxRetries,omitempty"`
+	ReasoningEffort    string                  `json:"reasoningEffort,omitempty"`
+	ProviderOptions    map[string]any          `json:"providerOptions,omitempty"`
+	Compression        *compressionprot.Config `json:"compression,omitempty"`
+
+	// DisableCompression keeps only recent history without generating summaries.
+	DisableCompression bool `json:"disableCompression,omitempty"`
 }
 
 // OpenOptions injects execution dependencies and terminal-independent policy.

@@ -115,6 +115,9 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 		return nil, err
 	}
 	state := filepath.Join(agents, "state")
+	if len(mcpConfig.Servers) > 0 {
+		mcpConfig.ImageDirectory = filepath.Join(state, "mcp-media")
+	}
 	lifetime, stop := context.WithCancel(ctx)
 	workspace := &Workspace{root: root, config: config, options: options, tools: tools, lock: lock, lifetime: lifetime, stopLifetime: stop}
 	lock = nil // Workspace now owns the lock.
@@ -149,9 +152,11 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 			return nil, err
 		}
 	}
-	workspace.checkpoint, workspace.checkpointErr = workspace.loadContextCheckpoint()
-	if workspace.checkpointErr != nil {
-		workspace.warn(workspace.checkpointErr.Error())
+	if config.Compression != nil {
+		workspace.checkpoint, workspace.checkpointErr = workspace.loadContextCheckpoint()
+		if workspace.checkpointErr != nil {
+			workspace.warn(workspace.checkpointErr.Error())
+		}
 	}
 	workspace.runtime, err = mcpruntime.Start(lifetime, mcpConfig)
 	if err != nil {
@@ -207,7 +212,7 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 		data.Message = &message
 		return workspace.history.append(protocol.ModelMessage, runID, data)
 	}
-	client := ai.NewClient(provider, aiprot.Hooks{
+	client := ai.NewClient(mcpImageProvider{Provider: provider, runtime: workspace.runtime}, aiprot.Hooks{
 		OnRequest: []aiprot.RequestHook{guardRequest},
 		OnResponse: []aiprot.ResponseHook{recordResponse, func(ctx context.Context, info aiprot.ResponseInfo) error {
 			if options.OnModelResponse == nil {
@@ -260,7 +265,13 @@ func (workspace *Workspace) ExecuteTurn(ctx context.Context, prompt string, opti
 		workspace.mu.Unlock()
 		return result, fmt.Errorf("user prompt is required")
 	}
-	runCtx, cancel := context.WithTimeout(ctx, time.Duration(workspace.config.TimeoutSeconds)*time.Second)
+	var runCtx context.Context
+	var cancel context.CancelFunc
+	if workspace.config.TurnTimeoutSeconds > 0 {
+		runCtx, cancel = context.WithTimeout(ctx, time.Duration(workspace.config.TurnTimeoutSeconds)*time.Second)
+	} else {
+		runCtx, cancel = context.WithCancel(ctx)
+	}
 	stop := context.AfterFunc(workspace.lifetime, cancel)
 	done := make(chan struct{})
 	workspace.runCancel, workspace.runDone = cancel, done

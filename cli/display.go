@@ -132,7 +132,7 @@ func (display *runDisplay) finish(result loopprot.Result, err error, elapsed tim
 	label := "execution failed"
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		label = "round timed out"
+		label = "turn timed out"
 	case errors.Is(err, context.Canceled) || errors.Is(err, bubbline.ErrInterrupted):
 		label = "cancelled"
 	case err != nil:
