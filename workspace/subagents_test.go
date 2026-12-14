@@ -160,7 +160,7 @@ func TestSubagentConfiguration(t *testing.T) {
 		root := newProject(t)
 		writeFile(t, filepath.Join(root, ".agents/tools.yaml"), []byte(`{"builtinTools":{"list_directory":{}}}`))
 		writeRole(t, root, "repo", "", `{"builtinTools":{"list_directory":{}}}`)
-		writeJSON(t, filepath.Join(root, ".agents/mcp.yaml"), mcpprot.Config{Servers: map[string]mcpprot.ServerConfig{
+		writeJSON(t, filepath.Join(root, ".agents", mcpConfigName), mcpprot.Config{Servers: map[string]mcpprot.ServerConfig{
 			"subagent": mcpServer(t, filepath.Join(root, "mcp"), "repo"),
 		}})
 		if _, err := Open(t.Context(), root, options); err == nil || !strings.Contains(err.Error(), `duplicate workspace tool "subagent_repo"`) {

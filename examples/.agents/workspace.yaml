@@ -1,2 +1,20 @@
-# Inherit the Workspace runtime defaults.
-{}
+model: "" # 从 AGENT_MODEL 或 AGENT_LLM_MODEL 读取。
+baseURL: "" # 从 AGENT_LLM_BASE_URL 读取。
+apiType: chat_completions # chat_completions 或 responses_api。
+apiKeyEnv: "" # 依次读取 AGENT_LLM_TOKEN、AGENT_LLM_API_KEY。
+reasoningEffort: "" # 使用模型服务的默认推理设置。
+providerOptions: {}
+loopMode: single # single 或 dual。
+modelMaxRetries: 2
+maxSteps: 200
+maxHistoryRounds: 64
+turnTimeoutSeconds: 0 # 单轮无独立时限。
+disableCompression: false
+compression:
+  contextWindow: 32768 # 估计 token 数。
+  triggerPercent: 75
+  toolResultTokens: 1024
+  keepRecentRounds: 4
+  maxRecentRounds: 8
+  summaryModel: "" # 沿用对话模型。
+  summaryProviderOptions: {}

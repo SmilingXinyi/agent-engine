@@ -4,13 +4,11 @@ package main
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -26,7 +24,7 @@ import (
 	"github.com/SmilingXinyi/agent-engine/cli"
 	cliprot "github.com/SmilingXinyi/agent-engine/cli/protocol"
 	mcpruntime "github.com/SmilingXinyi/agent-engine/mcp-runtime"
-	mcpprot "github.com/SmilingXinyi/agent-engine/mcp-runtime/protocol"
+	"github.com/SmilingXinyi/agent-engine/workspace"
 )
 
 func main() {
@@ -69,45 +67,12 @@ func chat(envPath, approval string) error {
 	if err := loadEnv(envPath); err != nil {
 		return err
 	}
-	if err := prepareChatConfig("examples/.agents/mcp.json", "examples/.agents/mcp.yaml"); err != nil {
-		return err
-	}
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(signals)
 	return cli.Run(context.Background(), []string{"chat", "--approval", approval, "examples"}, cliprot.Options{
 		Input: os.Stdin, Output: os.Stdout, Signals: signals,
 	})
-}
-
-// Seed the CLI's YAML file once. JSON flow syntax is valid YAML.
-func prepareChatConfig(source, target string) error {
-	if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	config, err := mcpprot.LoadConfig(source)
-	if err != nil {
-		return err
-	}
-	for name, server := range config.Servers {
-		if server.Command != "" {
-			// The examples' stdio commands and arguments assume the repository root.
-			if strings.Contains(server.Command, "/") && !filepath.IsAbs(server.Command) {
-				server.Command = filepath.Join("..", server.Command)
-			}
-			if !filepath.IsAbs(server.Dir) {
-				server.Dir = filepath.Join("..", server.Dir)
-			}
-			config.Servers[name] = server
-		}
-	}
-	file, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	encoder := json.NewEncoder(file)
-	encoder.SetIndent("", "  ")
-	return errors.Join(encoder.Encode(config), file.Close())
 }
 
 func run(promptPath, configPath, envPath, skillsPath string, maxSteps int, timeout time.Duration) (err error) {
@@ -140,7 +105,7 @@ func run(promptPath, configPath, envPath, skillsPath string, maxSteps int, timeo
 			systemPrompt += "\n\n" + agentskill.BuildListing(skills)
 		}
 	}
-	config, err := mcpprot.LoadConfig(configPath)
+	config, err := workspace.LoadMCPConfig(configPath)
 	if err != nil {
 		return err
 	}

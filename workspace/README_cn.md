@@ -6,7 +6,7 @@
 
 ## 目录与配置
 
-现有项目需将 `workspace.json`、`tools.json`、`mcp.json` 转换为对应的 `.yaml` 文件。子代理配置也使用 `.yaml`。已有会话状态可以继续读取。
+现有项目需将 `workspace.json`、`tools.json` 转换为对应的 `.yaml` 文件。子代理配置也使用 `.yaml`。已有会话状态可以继续读取。
 
 ~~~text
 project/
@@ -15,14 +15,14 @@ project/
     workspace.yaml
     prompt.md
     tools.yaml
-    mcp.yaml
+    mcp.json
     skills/<skill-name>/SKILL.md
     state/
       history.ndjson
       workspace.lock
 ~~~
 
-`workspace.yaml` 的字段全部可选。
+初始化时，`workspace.yaml` 和 `tools.yaml` 会列出全部字段，填入默认值或留空。运行时仍支持省略字段。
 
 ~~~yaml
 model: your-model
@@ -43,21 +43,24 @@ apiKeyEnv: PROJECT_API_KEY
 - CLI 从进程环境读取凭据，也可由调用方自行加载。
 - 系统提示由基础 workspace 说明、`.agents/prompt.md` 原文、根目录 `AGENTS.md` 和本地 skills 元数据目录组成。不向上或递归查找其他 `AGENTS.md`；Skill 正文通过 `get_skill` 按需读取。
 - `prompt.md` 可选，缺失或为空时不追加自定义提示词，其他读取错误会导致打开失败。初始化创建空文件，不覆盖已有内容。迁移时把旧配置中的 `systemPrompt` 移到 `.agents/prompt.md`。
-- 配置、指令与 skills 在打开时固定快照，修改后退出重开。缺失的 `mcp.yaml` 或 skills 目录视为空；存在但格式无效则打开失败。workspace 和内置工具配置文件必需。
+- 配置、指令与 skills 在打开时固定快照，修改后退出重开。缺失的 `mcp.json` 或 skills 目录视为空；存在但格式无效则打开失败。workspace 和内置工具配置文件必需。
 
 `tools.yaml` 沿用 [ai-tools 的配置字段](../ai-tools/README_cn.md)。只有显式列出的、非禁用工具可见且可执行。初始化显式列出文件工具与 Shell；它们仍受确认策略控制。文件根目录和 Shell 初始目录强制绑定项目根目录；可省略或设为 `""` / `"."`，冲突配置报错。其他工具配额沿用 ai-tools 默认值。
 
-在 `tools.yaml` 设置 `shell.timeoutSeconds` 可调整单次 Shell 时限，默认 30 秒。调用方或当前轮带有更早的截止时间时，以更早的为准。在 `builtinTools` 添加 `ask_user: {}` 可让模型在交互终端向用户提问。
+在 `tools.yaml` 设置 `shell.timeoutSeconds` 可调整单次 Shell 时限，默认 30 秒。调用方或当前轮带有更早的截止时间时，以更早的为准。将 `builtinTools.ask_user.disabled` 设为 `false` 可让模型在交互终端向用户提问。
 
-`mcp.yaml` 使用 `mcpServers` 映射，字段参见 [mcp-runtime 配置](../mcp-runtime/README_cn.md)。
+`mcp.json` 使用 `mcpServers` 映射，缺少此文件时仍会读取旧的 `mcp.yaml`。字段参见 [mcp-runtime 配置](../mcp-runtime/README_cn.md)。
 
-~~~yaml
-mcpServers:
-  local:
-    command: ./bin/my-mcp-server
-    args: []
-    env:
-      PROJECT_MODE: local
+~~~json
+{
+  "mcpServers": {
+    "local": {
+      "command": "./bin/my-mcp-server",
+      "args": [],
+      "env": {"PROJECT_MODE": "local"}
+    }
+  }
+}
 ~~~
 
 stdio 默认工作目录是项目根目录；相对 `dir` 和包含路径分隔符的相对 `command` 按项目根目录解析，裸命令名沿用 PATH。参数由子进程按自身工作目录解释。MCP 配置与内置工具配置分开解析；打开时显式连接启用的服务器，失败时关闭已连接资源。

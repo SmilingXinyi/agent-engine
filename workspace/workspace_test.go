@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	agentprot "github.com/SmilingXinyi/agent-engine/agent/protocol"
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
+	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
 	compressionprot "github.com/SmilingXinyi/agent-engine/compression/protocol"
 	mcpprot "github.com/SmilingXinyi/agent-engine/mcp-runtime/protocol"
 	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
@@ -646,16 +648,96 @@ func TestConfigBoundariesAndInitPreservesFiles(t *testing.T) {
 		}
 	}
 	writeFile(t, filepath.Join(root, ".agents/tools.yaml"), []byte("{\"builtinTools\":{\"shell\":{\"disabled\":true}},\"shell\":{\"dir\":\"/does-not-exist\"}}"))
-	if err := os.Remove(filepath.Join(root, ".agents/mcp.yaml")); err != nil {
+	if err := os.Remove(filepath.Join(root, ".agents", mcpConfigName)); err != nil {
 		t.Fatal(err)
 	}
 	instance := openTest(t, root, protocol.OpenOptions{})
 	if err := instance.Close(); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(root, ".agents/mcp.yaml"), []byte("{invalid"))
+	writeFile(t, filepath.Join(root, ".agents", mcpConfigName), []byte("{invalid"))
 	if _, err := Open(t.Context(), root, protocol.OpenOptions{Provider: fakeProvider(nil)}); err == nil {
 		t.Fatal("invalid MCP accepted")
+	}
+}
+
+func TestMCPConfigPathsAndLegacyFallback(t *testing.T) {
+	root := newProject(t)
+	agents := filepath.Join(root, ".agents")
+	jsonPath := filepath.Join(agents, mcpConfigName)
+	if _, err := mcpprot.LoadConfig(jsonPath); err != nil {
+		t.Fatalf("init must create valid MCP JSON: %v", err)
+	}
+	if err := os.Remove(jsonPath); err != nil {
+		t.Fatal(err)
+	}
+	legacy := []byte("mcpServers:\n  legacy: {disabled: true}\n")
+	writeFile(t, filepath.Join(agents, legacyMCPConfigName), legacy)
+	if err := Init(root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(jsonPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("init shadowed the legacy MCP config: %v", err)
+	}
+	_, config, _, err := loadResources(root, "", nil)
+	if err != nil || !config.Servers["legacy"].Disabled {
+		t.Fatalf("legacy config = %+v, err = %v", config, err)
+	}
+	writeFile(t, jsonPath, []byte(`{"mcpServers":{"shared":{"command":"./bin/server","dir":".."}}}`))
+	_, config, _, err = loadResources(root, "", nil)
+	if err != nil || len(config.Servers) != 1 {
+		t.Fatalf("JSON config = %+v, err = %v", config, err)
+	}
+	standalone, err := LoadMCPConfig(jsonPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, settings := range []mcpprot.Config{config, standalone} {
+		server := settings.Servers["shared"]
+		if server.Command != filepath.Join(root, "bin", "server") || server.Dir != filepath.Dir(root) {
+			t.Fatalf("MCP paths = %+v", server)
+		}
+	}
+	writeFile(t, jsonPath, legacy)
+	if _, _, _, err := loadResources(root, "", nil); err == nil || !strings.Contains(err.Error(), mcpConfigName) {
+		t.Fatalf("expected invalid JSON to fail without falling back, got %v", err)
+	}
+}
+
+func TestInitWritesExplicitRuntimeDefaults(t *testing.T) {
+	for _, name := range []string{"AGENT_MODEL", "AGENT_LLM_MODEL", "AGENT_LLM_BASE_URL"} {
+		t.Setenv(name, "")
+	}
+	root := t.TempDir()
+	if err := Init(root); err != nil {
+		t.Fatal(err)
+	}
+	config, err := protocol.LoadConfig(filepath.Join(root, ".agents", workspaceConfigName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := (protocol.Config{}).WithDefaults()
+	compression := want.Compression.WithDefaults()
+	compression.SummaryProviderOptions = map[string]any{}
+	want.Compression = &compression
+	want.ProviderOptions = map[string]any{}
+	if !reflect.DeepEqual(config, want) {
+		t.Fatalf("init config = %+v, compression = %+v, want %+v and %+v", config, config.Compression, want, want.Compression)
+	}
+	content, err := os.ReadFile(filepath.Join(root, ".agents", toolsConfigName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tools toolsprot.Config
+	if err := protocol.DecodeYAML(content, &tools); err != nil {
+		t.Fatal(err)
+	}
+	if len(tools.BuiltinTools) != 6 || len(tools.EnabledNames()) != 5 || !tools.BuiltinTools[toolsprot.AskUser].Disabled ||
+		tools.Filesystem.Root != "." || tools.Filesystem.MaxReadBytes != toolsprot.DefaultMaxReadBytes ||
+		tools.Filesystem.MaxWriteBytes != toolsprot.DefaultMaxWriteBytes || tools.Filesystem.MaxPatchBytes != toolsprot.DefaultMaxPatchBytes ||
+		tools.Filesystem.MaxEntries != toolsprot.DefaultMaxEntries || tools.Shell.Dir != "." || tools.Shell.Executable != "sh" ||
+		tools.Shell.TimeoutSeconds != toolsprot.DefaultTimeoutSeconds || tools.Shell.MaxOutputBytes != toolsprot.DefaultMaxOutputBytes {
+		t.Fatalf("init tools = %+v", tools)
 	}
 }
 
@@ -745,7 +827,7 @@ func TestMCPApprovalProvenanceDirectoryAndCleanup(t *testing.T) {
 			marker := filepath.Join(root, "mcp")
 			// MCP can produce a name equal to a built-in that is not enabled.
 			// It must still require confirmation.
-			writeJSON(t, filepath.Join(root, ".agents/mcp.yaml"), mcpprot.Config{Servers: map[string]mcpprot.ServerConfig{"read": mcpServer(t, marker, "file")}})
+			writeJSON(t, filepath.Join(root, ".agents", mcpConfigName), mcpprot.Config{Servers: map[string]mcpprot.ServerConfig{"read": mcpServer(t, marker, "file")}})
 			confirmations, requests := 0, 0
 			instance := openTest(t, root, protocol.OpenOptions{ConfirmTool: func(context.Context, loopprot.ToolConfirmationInfo) (loopprot.ToolConfirmationDecision, error) {
 				confirmations++
@@ -783,7 +865,7 @@ func TestMCPApprovalProvenanceDirectoryAndCleanup(t *testing.T) {
 	}
 	root := newProject(t)
 	marker := filepath.Join(root, "startup")
-	writeJSON(t, filepath.Join(root, ".agents/mcp.yaml"), mcpprot.Config{Servers: map[string]mcpprot.ServerConfig{
+	writeJSON(t, filepath.Join(root, ".agents", mcpConfigName), mcpprot.Config{Servers: map[string]mcpprot.ServerConfig{
 		"a": mcpServer(t, marker, ""), "b": {Command: "/nonexistent/workspace-mcp"},
 	}})
 	if _, err := Open(t.Context(), root, protocol.OpenOptions{Provider: fakeProvider(nil)}); err == nil {
@@ -792,7 +874,7 @@ func TestMCPApprovalProvenanceDirectoryAndCleanup(t *testing.T) {
 	if _, err := os.Stat(marker + ".closed"); err != nil {
 		t.Fatal("earlier MCP resource leaked", err)
 	}
-	writeFile(t, filepath.Join(root, ".agents/mcp.yaml"), []byte("{\"mcpServers\":{}}"))
+	writeFile(t, filepath.Join(root, ".agents", mcpConfigName), []byte("{\"mcpServers\":{}}"))
 	_ = openTest(t, root, protocol.OpenOptions{}) // failed open released the lock
 }
 

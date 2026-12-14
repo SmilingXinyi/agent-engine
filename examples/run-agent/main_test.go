@@ -176,7 +176,8 @@ func TestChatStartup(t *testing.T) {
 	t.Setenv("AGENT_MODEL", "local-model")
 	t.Setenv("AGENT_LLM_BASE_URL", "http://127.0.0.1:1")
 	source := filepath.Join(agents, "mcp.json")
-	if err := os.WriteFile(source, []byte(`{"mcpServers":{"demo":{"disabled":true,"command":"./examples/demo"}}}`), 0600); err != nil {
+	settings := `{"mcpServers":{"demo":{"disabled":true,"command":"./demo"}}}`
+	if err := os.WriteFile(source, []byte(settings), 0600); err != nil {
 		t.Fatal(err)
 	}
 	input, writer, err := os.Pipe()
@@ -197,15 +198,10 @@ func TestChatStartup(t *testing.T) {
 	if err := chat(".env", "auto"); err != nil {
 		t.Fatal(err)
 	}
-	target := filepath.Join(agents, "mcp.yaml")
-	if err := prepareChatConfig("missing.json", target); err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(filepath.Join(agents, "mcp.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("chat created an MCP YAML file: %v", err)
 	}
-	config, err := mcpprot.LoadConfig(target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if server := config.Servers["demo"]; server.Command != "../examples/demo" || server.Dir != ".." || !server.Disabled {
-		t.Fatalf("server=%+v", server)
+	if content, err := os.ReadFile(source); err != nil || string(content) != settings {
+		t.Fatalf("chat changed the MCP JSON file: %q, %v", content, err)
 	}
 }

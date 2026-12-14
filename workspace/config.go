@@ -18,37 +18,57 @@ import (
 const (
 	workspaceConfigName = "workspace.yaml"
 	toolsConfigName     = "tools.yaml"
-	mcpConfigName       = "mcp.yaml"
+	mcpConfigName       = "mcp.json"
+	legacyMCPConfigName = "mcp.yaml"
 	promptName          = "prompt.md"
 )
 
 var configTemplates = []struct{ name, content string }{
-	{workspaceConfigName, `# Omit fields to inherit workspace defaults.
-# Set model and baseURL here or export AGENT_LLM_MODEL and AGENT_LLM_BASE_URL.
-# model: your-model
-# baseURL: https://your-provider.example/v1
-# apiKeyEnv: PROJECT_API_KEY
-# apiType: chat_completions
-# reasoningEffort: medium
-# loopMode: single
-# Optional runtime overrides include modelMaxRetries, maxSteps, and maxHistoryRounds.
-# Set turnTimeoutSeconds only when a turn needs a time limit.
-# Set compression for custom thresholds or disableCompression to true to turn it off.
-{}
+	{workspaceConfigName, `model: "" # Required here or via AGENT_MODEL / AGENT_LLM_MODEL.
+baseURL: "" # Required here or via AGENT_LLM_BASE_URL for the built-in provider.
+apiType: chat_completions # chat_completions or responses_api
+apiKeyEnv: "" # Falls back to AGENT_LLM_TOKEN, then AGENT_LLM_API_KEY.
+reasoningEffort: "" # Use the provider's default reasoning settings.
+providerOptions: {}
+loopMode: single # single or dual
+modelMaxRetries: 2
+maxSteps: 200
+maxHistoryRounds: 64
+turnTimeoutSeconds: 0 # No workspace-imposed turn deadline.
+disableCompression: false
+compression:
+  contextWindow: 32768 # Estimated tokens.
+  triggerPercent: 75
+  toolResultTokens: 1024
+  keepRecentRounds: 4
+  maxRecentRounds: 8
+  summaryModel: "" # Use the conversation model.
+  summaryProviderOptions: {}
 `},
-	{toolsConfigName, `# List the built-in tools this workspace can use.
+	{toolsConfigName, fmt.Sprintf(`# Enable tools explicitly. ask_user requires interactive input from the host.
 builtinTools:
-  read_file: {}
-  list_directory: {}
-  write_file: {}
-  apply_patch: {}
-  shell: {}
-  # ask_user: {}
+  read_file: {disabled: false}
+  list_directory: {disabled: false}
+  write_file: {disabled: false}
+  apply_patch: {disabled: false}
+  shell: {disabled: false}
+  ask_user: {disabled: true}
+filesystem:
+  root: "." # The workspace root.
+  maxReadBytes: %d
+  maxWriteBytes: %d
+  maxPatchBytes: %d
+  maxEntries: %d
 shell:
-  timeoutSeconds: 30
-`},
-	{mcpConfigName, `# Add named MCP servers under mcpServers.
-mcpServers: {}
+  dir: "." # The initial working directory is the workspace root.
+  executable: sh
+  timeoutSeconds: %d
+  maxOutputBytes: %d
+`, toolsprot.DefaultMaxReadBytes, toolsprot.DefaultMaxWriteBytes, toolsprot.DefaultMaxPatchBytes,
+		toolsprot.DefaultMaxEntries, toolsprot.DefaultTimeoutSeconds, toolsprot.DefaultMaxOutputBytes)},
+	{mcpConfigName, `{
+  "mcpServers": {}
+}
 `},
 	{promptName, ""},
 }
@@ -71,16 +91,20 @@ func Init(directory string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, lock.Close()) }()
+	mcpName, err := workspaceMCPConfigName(agents)
+	if err != nil {
+		return err
+	}
 	// Check legacy files before creating templates that would shadow them.
-	for _, config := range configTemplates {
-		if config.name == promptName {
-			continue
-		}
-		if _, err := protocol.ReadYAMLConfig(filepath.Join(agents, config.name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	for _, name := range []string{workspaceConfigName, toolsConfigName} {
+		if _, err := protocol.ReadYAMLConfig(filepath.Join(agents, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
 	for _, config := range configTemplates {
+		if config.name == mcpConfigName && mcpName == legacyMCPConfigName {
+			continue
+		}
 		path := filepath.Join(agents, config.name)
 		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if errors.Is(err, os.ErrExist) {
@@ -155,35 +179,23 @@ func loadResources(root, instructions string, askUser toolsprot.AskUserFunc) ([]
 	if err != nil {
 		return nil, mcpprot.Config{}, "", fmt.Errorf("%s: %w", toolsConfigName, err)
 	}
+	mcpName, err := workspaceMCPConfigName(agents)
+	if err != nil {
+		return nil, mcpprot.Config{}, "", err
+	}
+	mcpPath := filepath.Join(agents, mcpName)
 	mcpConfig := mcpprot.Config{Servers: map[string]mcpprot.ServerConfig{}}
-	content, err = protocol.ReadYAMLConfig(filepath.Join(agents, mcpConfigName))
+	content, err = os.ReadFile(mcpPath)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, mcpConfig, "", err
 	}
 	if err == nil {
-		mcpConfig, err = decodeMCPConfig(content)
+		mcpConfig, err = decodeMCPConfig(mcpName, content)
 		if err != nil {
-			return nil, mcpConfig, "", fmt.Errorf("%s: %w", mcpConfigName, err)
+			return nil, mcpConfig, "", fmt.Errorf("%s: %w", mcpPath, err)
 		}
 	}
-	for name, server := range mcpConfig.Servers {
-		if server.Disabled {
-			continue
-		}
-		if server.Command != "" {
-			if server.Dir == "" {
-				server.Dir = root
-			} else if !filepath.IsAbs(server.Dir) {
-				server.Dir = filepath.Join(root, server.Dir)
-			}
-			// Relative executable paths are workspace-relative; bare names still
-			// use PATH. Relative arguments are interpreted by the subprocess.
-			if strings.ContainsRune(server.Command, filepath.Separator) && !filepath.IsAbs(server.Command) {
-				server.Command = filepath.Join(root, server.Command)
-			}
-		}
-		mcpConfig.Servers[name] = server
-	}
+	bindMCPPaths(mcpConfig, root)
 	skills, err := agentskill.Load(filepath.Join(agents, "skills"))
 	if err != nil {
 		return nil, mcpConfig, "", err
@@ -250,7 +262,62 @@ func buildTools(root string, content []byte, askUser toolsprot.AskUserFunc) ([]l
 	return aitools.BuildWithDependencies(config, toolsprot.Dependencies{AskUser: askUser})
 }
 
-func decodeMCPConfig(content []byte) (mcpprot.Config, error) {
+func workspaceMCPConfigName(agents string) (string, error) {
+	for _, name := range []string{mcpConfigName, legacyMCPConfigName} {
+		path := filepath.Join(agents, name)
+		info, err := os.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if !info.Mode().IsRegular() {
+			return "", fmt.Errorf("configuration must be a regular file: %s", path)
+		}
+		return name, nil
+	}
+	return mcpConfigName, nil
+}
+
+// LoadMCPConfig reads an MCP JSON file. For a file under .agents, stdio paths
+// use the project root just as they do when opening a workspace. Other files
+// retain the MCP runtime's ordinary working-directory rules.
+func LoadMCPConfig(path string) (mcpprot.Config, error) {
+	config, err := mcpprot.LoadConfig(path)
+	if err != nil {
+		return config, err
+	}
+	agents, err := filepath.Abs(filepath.Dir(path))
+	if err != nil {
+		return config, err
+	}
+	if filepath.Base(agents) == ".agents" {
+		bindMCPPaths(config, filepath.Dir(agents))
+	}
+	return config, nil
+}
+
+func bindMCPPaths(config mcpprot.Config, root string) {
+	for name, server := range config.Servers {
+		if server.Disabled || server.Command == "" {
+			continue
+		}
+		if !filepath.IsAbs(server.Dir) {
+			server.Dir = filepath.Join(root, server.Dir)
+		}
+		// Relative executable paths use the workspace root. Bare names use PATH.
+		if strings.ContainsRune(server.Command, filepath.Separator) && !filepath.IsAbs(server.Command) {
+			server.Command = filepath.Join(root, server.Command)
+		}
+		config.Servers[name] = server
+	}
+}
+
+func decodeMCPConfig(name string, content []byte) (mcpprot.Config, error) {
+	if name == mcpConfigName {
+		return mcpprot.ParseConfig(string(content))
+	}
 	var config mcpprot.Config
 	if err := protocol.DecodeYAML(content, &config); err != nil {
 		return config, err

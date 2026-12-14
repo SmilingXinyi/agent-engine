@@ -46,7 +46,7 @@ go run ./examples/run-agent/main.go --approval auto
 
 省略参数使用默认的 `writes` 模式。注意旧版 `--approval all` 会逐次确认，新版会免审批执行所有已启用工具，包括会改变设备状态的 MCP 操作。自动审批时，`ask_user` 仍会等待你的回答。
 
-对话使用 `examples/.agents/` 中的 `workspace.yaml`、`prompt.md`、`tools.yaml`、`mcp.yaml` 和 `skills/`。首次启动时，如果缺少 `mcp.yaml`，入口会从 `mcp.json` 生成本地副本并调整相对路径。之后修改对话服务请直接编辑 `mcp.yaml`。例如，输入“请使用 capability-check 技能检查可用工具”，助手就能按需读取技能并查询 MCP。
+对话使用 `examples/.agents/` 中的 `workspace.yaml`、`prompt.md`、`tools.yaml`、`mcp.json` 和 `skills/`。对话和单次模式共用这份 `mcp.json`。其中相对 `command` 和 `dir` 以 `examples/` 为基准。`workspace.yaml` 和 `tools.yaml` 列出了全部字段与默认设置。例如，输入“请使用 capability-check 技能检查可用工具”，助手就能按需读取技能并查询 MCP。
 
 传入 `-prompt` 可执行一次任务后退出。单次模式使用 `mcp.json`，支持 `-config`、`-skills`、`-max-steps` 和 `-timeout`。两种模式均支持 `-env`。
 
@@ -78,7 +78,7 @@ go run ./examples/remote-desktop-agent/main.go ./examples/remote-desktop-agent/o
 
 默认使用 [`examples/.agents/mcp.json`](.agents/mcp.json)，启动 `desktop-agent-remote` 和已启用的 `tiny-image` 图片服务。请确保其中的 MCP 可执行文件路径、`--remote` 地址有效，并且远程桌面服务已经启动。`mobile-mcp` 等无关服务不会启动。
 
-`tiny-image` 使用本地可执行文件 `./examples/tiny-image-mcp-darwin-arm64`，图片存入 `examples/.tiny-image/`（已加入 gitignore）。请从仓库根目录运行。该文件需具有执行权限；首次运行若被 macOS 拦截，需要先允许打开此文件。
+`tiny-image` 使用 `examples/tiny-image-mcp-darwin-arm64`，图片存入 `examples/.tiny-image/`（已加入 gitignore）。请从仓库根目录运行。该文件需具有执行权限；首次运行若被 macOS 拦截，需要先允许打开此文件。
 
 启用图片服务后，每次 `capture_screen` 都在返回模型之前自动执行：截图 → `tiny-image_upload_image` → `tiny-image_resize_image`（WebP、quality=75、1920×1920 边界内等比缩放、不放大）→ 返回处理后的图像。模型第一次观察截图时就收到压缩、缩放后的 WebP，无需额外请求模型决定或执行压缩。
 

@@ -2,15 +2,19 @@
   "mcpServers": {
     "mobile-mcp": {
       "command": "npx",
+      "dir": "..",
       "args": ["-y", "@mobilenext/mobile-mcp@latest"]
     },
     "desktop-agent-remote": {
+      "disabledTools": ["uia_list_windows", "uia_dump", "uia_find", "uia_element_at", "uia_invoke", "uia_set_value"],
       "command": "/Users/xinyi/Downloads/agent-darwin-arm64-v0.2.2/mcp",
+      "dir": "..",
       "args": ["--remote", "http://192.168.8.157:18000"],
       "maxLineLength": 67108864
     },
     "tiny-image": {
-      "command": "./examples/tiny-image-mcp-darwin-arm64",
+      "command": "./tiny-image-mcp-darwin-arm64",
+      "dir": "..",
       "maxLineLength": 67108864,
       "env": {
         "UPLOAD_DIR": "./examples/.tiny-image",
@@ -18,7 +22,9 @@
       }
     },
     "tiny-ocr-mcp": {
-      "command": "./examples/tiny-ocr-mcp",
+      "disabled": true,
+      "command": "./tiny-ocr-mcp",
+      "dir": "..",
       "args": ["-transport", "stdio"]
     }
   }
