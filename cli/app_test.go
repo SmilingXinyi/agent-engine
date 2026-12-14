@@ -439,7 +439,7 @@ func TestRunConfigurePreviewsAndApplies(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		w.Header().Set("Content-Type", "application/json")
-		proposal := `{"files":{"prompt.md":"Follow the project instructions.\n","mcp.yaml":"mcpServers:\n  example: {disabled: true}\n"},"missing":["Configure the MCP address before enabling it."]}`
+		proposal := `{"files":{"prompt.md":"Follow the project instructions.\n","mcp.json":"{\"mcpServers\":{\"example\":{\"disabled\":true}}}\n"},"missing":["Configure the MCP address before enabling it."]}`
 		response := map[string]any{"choices": []map[string]any{{"message": map[string]string{"role": "assistant", "content": proposal}, "finish_reason": "stop"}}}
 		if err := json.NewEncoder(w).Encode(response); err != nil {
 			t.Error(err)
@@ -462,8 +462,8 @@ func TestRunConfigurePreviewsAndApplies(t *testing.T) {
 			t.Fatalf("prompt=%q err=%v", content, err)
 		}
 	}
-	content, err := os.ReadFile(filepath.Join(root, ".agents/mcp.yaml"))
-	if err != nil || !strings.Contains(string(content), "example: {disabled: true}") || requests.Load() != 2 {
+	content, err := os.ReadFile(filepath.Join(root, ".agents/mcp.json"))
+	if err != nil || !strings.Contains(string(content), `"example":{"disabled":true}`) || requests.Load() != 2 {
 		t.Fatalf("MCP=%q requests=%d err=%v", content, requests.Load(), err)
 	}
 }

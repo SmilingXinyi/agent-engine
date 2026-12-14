@@ -25,6 +25,7 @@ import (
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
 	mcpruntime "github.com/SmilingXinyi/agent-engine/mcp-runtime"
 	mcpprot "github.com/SmilingXinyi/agent-engine/mcp-runtime/protocol"
+	"github.com/SmilingXinyi/agent-engine/workspace"
 )
 
 type options struct {
@@ -81,7 +82,7 @@ func run(ctx context.Context, settings options) (err error) {
 	if err != nil {
 		return err
 	}
-	config, err := mcpprot.LoadConfig(settings.configPath)
+	config, err := workspace.LoadMCPConfig(settings.configPath)
 	if err != nil {
 		return err
 	}

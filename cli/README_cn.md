@@ -32,7 +32,7 @@ export AGENT_LLM_BASE_URL='https://your-provider.example/v1'
 agent-engine chat
 ```
 
-`init` 在已有目录创建 YAML 模板并保留原有文件。想按项目生成配置，在 `chat` 前运行 `agent-engine configure`。它会用已配置的模型分析选定的项目资料，预览配置差异和待补充信息，经确认后写入。已有 MCP 服务器配置会保留。将 `.agents/state/` 加入项目的版本控制忽略规则。
+`init` 在已有目录创建字段完整的工作区与工具 YAML 模板，以及 MCP JSON 模板，并保留原有文件。想按项目生成配置，在 `chat` 前运行 `agent-engine configure`。它会用已配置的模型分析选定的项目资料，预览配置差异和待补充信息，经确认后写入。已有 MCP 服务器配置会保留。将 `.agents/state/` 加入项目的版本控制忽略规则。
 
 ## 命令与快捷键
 
@@ -85,7 +85,7 @@ agent-engine chat
 | `.agents/workspace.yaml` | 模型、API、重试、循环模式、运行限额和压缩 |
 | `.agents/prompt.md` | 项目特定的系统指令 |
 | `.agents/tools.yaml` | 显式启用的内置工具及其限额 |
-| `.agents/mcp.yaml` | 通过 `mcpServers` 配置的 MCP 服务器 |
+| `.agents/mcp.json` | 通过 `mcpServers` 配置的 MCP 服务器 |
 | `.agents/skills/<name>/SKILL.md` | 本地 Skill |
 | `.agents/.subagents/<role>/` | 子代理角色配置 |
 | `.agents/state/` | 会话历史、可选的压缩检查点和工作区锁 |
@@ -102,9 +102,9 @@ apiType: chat_completions
 - `modelMaxRetries` 是暂时性模型请求失败后的追加尝试次数，设为 `0` 关闭重试。推理强度和供应商原生参数分别用 `reasoningEffort` 与 `providerOptions`。
 - CLI 继承 Workspace 的运行默认值，单轮最多 200 次模型调用，默认不设单轮执行时限。可用 `turnTimeoutSeconds` 设置时限，或用 `disableCompression: true` 关闭默认启用的上下文压缩。 [Workspace 默认值](../workspace/README_cn.md#目录与配置)
 
-系统上下文按顺序包含工作区说明、`prompt.md`、项目根目录的 `AGENTS.md` 和 Skill 元数据。启用子代理时再附加委派说明。修改后重新打开会话以加载配置。文件工具在项目根目录内操作，Shell 从项目根目录启动。Shell 默认单次 30 秒，有效时限受当前轮剩余时间约束。在 `builtinTools` 添加 `ask_user: {}` 可启用交互式提问。 [Workspace 配置](../workspace/README_cn.md#目录与配置) · [内置工具](../ai-tools/README_cn.md) · [MCP 配置](../mcp-runtime/README_cn.md)
+系统上下文按顺序包含工作区说明、`prompt.md`、项目根目录的 `AGENTS.md` 和 Skill 元数据。启用子代理时再附加委派说明。修改后重新打开会话以加载配置。文件工具在项目根目录内操作，Shell 从项目根目录启动。Shell 默认单次 30 秒，有效时限受当前轮剩余时间约束。将 `builtinTools.ask_user.disabled` 设为 `false` 可启用交互式提问。 [Workspace 配置](../workspace/README_cn.md#目录与配置) · [内置工具](../ai-tools/README_cn.md) · [MCP 配置](../mcp-runtime/README_cn.md)
 
-**从 JSON 升级。** 将 `workspace.json`、`tools.json`、`mcp.json` 及子代理配置转换成对应的 `.yaml` 文件。旧的 `systemPrompt` 文字移入 `prompt.md`。已有 NDJSON 历史和压缩检查点可继续读取。
+**升级配置。** 将 `workspace.json`、`tools.json` 及子代理配置转换成对应的 `.yaml` 文件。旧的 `systemPrompt` 文字移入 `prompt.md`。缺少 `mcp.json` 时仍会读取旧的 `mcp.yaml`。已有 NDJSON 历史和压缩检查点可继续读取。
 
 ## 审批与历史恢复
 

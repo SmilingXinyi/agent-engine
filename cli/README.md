@@ -32,7 +32,7 @@ export AGENT_LLM_BASE_URL='https://your-provider.example/v1'
 agent-engine chat
 ```
 
-`init` creates YAML templates in an existing directory and preserves existing files. For project-specific settings, run `agent-engine configure` before chatting. It analyzes selected project files with the configured model, previews proposed changes and missing inputs, and writes after approval. Existing MCP server settings are preserved. Add `.agents/state/` to your project's version-control ignore rules.
+`init` creates complete workspace and tool YAML templates and an MCP JSON template in an existing directory. It preserves existing files. For project-specific settings, run `agent-engine configure` before chatting. It analyzes selected project files with the configured model, previews proposed changes and missing inputs, and writes after approval. Existing MCP server settings are preserved. Add `.agents/state/` to your project's version-control ignore rules.
 
 ## Commands and shortcuts
 
@@ -85,7 +85,7 @@ The terminal editor supports Unicode and multiline paste. Approval prompts use a
 | `.agents/workspace.yaml` | Model, API, retries, loop mode, run limits, and compression |
 | `.agents/prompt.md` | Project-specific system instructions |
 | `.agents/tools.yaml` | Enabled built-in tools and their limits |
-| `.agents/mcp.yaml` | MCP server definitions under `mcpServers` |
+| `.agents/mcp.json` | MCP server definitions under `mcpServers` |
 | `.agents/skills/<name>/SKILL.md` | Local skill |
 | `.agents/.subagents/<role>/` | Subagent role configuration |
 | `.agents/state/` | Conversation journal, optional compression checkpoint, and workspace lock |
@@ -102,9 +102,9 @@ apiType: chat_completions
 - `modelMaxRetries` sets the number of additional attempts for transient model failures. Set it to `0` to disable retries. Use `reasoningEffort` for reasoning effort and `providerOptions` for provider-specific settings.
 - The CLI inherits Workspace defaults, including context compression and a limit of 200 model calls per turn. Set `turnTimeoutSeconds` for a per-turn execution time limit or `disableCompression: true` to turn compression off. [Workspace defaults](../workspace/README.md#project-configuration)
 
-The system context includes the workspace description, `prompt.md`, root `AGENTS.md`, and skill metadata in that order. Delegation instructions follow when subagents are enabled. Reopen the workspace to load changes. File tools are scoped to the project root. Shell starts in the project root. Shell defaults to 30 seconds, subject to the time remaining in the turn. Add `ask_user: {}` under `builtinTools` to enable interactive questions. [Workspace configuration](../workspace/README.md#project-configuration) · [Built-in tools](../ai-tools/README_cn.md) · [MCP configuration](../mcp-runtime/README_cn.md)
+The system context includes the workspace description, `prompt.md`, root `AGENTS.md`, and skill metadata in that order. Delegation instructions follow when subagents are enabled. Reopen the workspace to load changes. File tools are scoped to the project root. Shell starts in the project root. Shell defaults to 30 seconds, subject to the time remaining in the turn. Set `builtinTools.ask_user.disabled` to `false` to enable interactive questions. [Workspace configuration](../workspace/README.md#project-configuration) · [Built-in tools](../ai-tools/README_cn.md) · [MCP configuration](../mcp-runtime/README_cn.md)
 
-**Upgrading from JSON.** Convert `workspace.json`, `tools.json`, `mcp.json`, and subagent configuration files to `.yaml`. Move any legacy `systemPrompt` into `prompt.md`. Existing NDJSON history and compression checkpoints can still be loaded.
+**Upgrading.** Convert `workspace.json`, `tools.json`, and subagent configuration files to `.yaml`. Move any legacy `systemPrompt` into `prompt.md`. Workspace reads legacy `mcp.yaml` when `mcp.json` is absent. Existing NDJSON history and compression checkpoints can still be loaded.
 
 ## Approvals and recovery
 

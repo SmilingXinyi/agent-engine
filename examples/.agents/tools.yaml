@@ -1,2 +1,18 @@
 builtinTools:
-  ask_user: {}
+  ask_user: {disabled: false}
+  read_file: {disabled: true}
+  list_directory: {disabled: true}
+  write_file: {disabled: true}
+  apply_patch: {disabled: true}
+  shell: {disabled: true}
+filesystem:
+  root: "." # 工作区根目录。
+  maxReadBytes: 1048576
+  maxWriteBytes: 1048576
+  maxPatchBytes: 2097152
+  maxEntries: 1000
+shell:
+  dir: "." # 初始工作目录为工作区根目录。
+  executable: sh
+  timeoutSeconds: 30
+  maxOutputBytes: 65536

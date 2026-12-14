@@ -35,7 +35,7 @@ func TestWorkspaceStoresMCPImagesAndSendsOnlyFreshResults(t *testing.T) {
 	} {
 		t.Run(mode.name, func(t *testing.T) {
 			root := newProject(t)
-			writeJSON(t, filepath.Join(root, ".agents/mcp.yaml"), mcpprot.Config{Servers: map[string]mcpprot.ServerConfig{
+			writeJSON(t, filepath.Join(root, ".agents", mcpConfigName), mcpprot.Config{Servers: map[string]mcpprot.ServerConfig{
 				"demo": mcpServer(t, filepath.Join(root, "marker"), "render"),
 			}})
 			encoded := base64.StdEncoding.EncodeToString([]byte(testMCPImage))

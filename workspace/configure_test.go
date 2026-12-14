@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
+	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
 	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
 
@@ -24,7 +25,7 @@ func TestConfigureFromProjectWithoutOpeningWorkspace(t *testing.T) {
 				!strings.Contains(request.Messages[1].Text(), "module example.org/configure-fixture") {
 				t.Fatalf("unexpected configure request %+v", request)
 			}
-			return answer(`{"files":{"workspace.yaml":"model: configured\n","tools.yaml":"builtinTools: {}\n","prompt.md":"Use the Go workspace."},"missing":["Provide the MCP address."]}`), nil
+			return answer(`{"files":{"workspace.yaml":"model: configured\nmaxSteps: 20\ncompression: {keepRecentRounds: 10}\n","tools.yaml":"builtinTools: {read_file: {}}\n","prompt.md":"Use the Go workspace."},"missing":["Provide the MCP address."]}`), nil
 		}),
 	}
 	for _, approve := range []bool{false, true} {
@@ -47,8 +48,21 @@ func TestConfigureFromProjectWithoutOpeningWorkspace(t *testing.T) {
 		t.Fatalf("requests=%d", calls)
 	}
 	config, err := protocol.LoadConfig(filepath.Join(root, ".agents", workspaceConfigName))
-	if err != nil || config.Model != "configured" {
+	if err != nil || config.Model != "configured" || config.MaxSteps != 20 || config.MaxHistoryRounds != 64 ||
+		config.ModelMaxRetries == nil || *config.ModelMaxRetries != 2 || config.Compression == nil || config.Compression.MaxRecentRounds != 10 {
 		t.Fatalf("config=%+v err=%v", config, err)
+	}
+	var tools toolsprot.Config
+	content, err := os.ReadFile(filepath.Join(root, ".agents", toolsConfigName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := protocol.DecodeYAML(content, &tools); err != nil {
+		t.Fatal(err)
+	}
+	if enabled := tools.EnabledNames(); len(enabled) != 1 || enabled[0] != toolsprot.ReadFile ||
+		!tools.BuiltinTools[toolsprot.Shell].Disabled || !tools.BuiltinTools[toolsprot.AskUser].Disabled || tools.Shell.MaxOutputBytes != toolsprot.DefaultMaxOutputBytes {
+		t.Fatalf("tools=%+v", tools)
 	}
 	session := openTest(t, root, protocol.OpenOptions{})
 	if len(session.History()) != 0 {
@@ -64,6 +78,7 @@ func TestConfigureRejectsInvalidOrUnreviewedWrites(t *testing.T) {
 	}{
 		{name: "unknown file", proposal: map[string]string{"../outside": "oops"}},
 		{name: "invalid YAML", proposal: map[string]string{toolsConfigName: "builtinTools: {unknown: {}}"}},
+		{name: "YAML in MCP JSON", proposal: map[string]string{mcpConfigName: "mcpServers: {}"}},
 		{name: "concurrent edit", proposal: map[string]string{promptName: "suggestion"}, concurrentEdit: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {

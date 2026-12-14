@@ -20,7 +20,7 @@ func TestAutoReviewBatch(t *testing.T) {
 	writeFile(t, filepath.Join(root, ".agents/tools.yaml"), []byte(`{"builtinTools":{"shell":{},"write_file":{},"apply_patch":{}}}`))
 	writeFile(t, filepath.Join(root, "note"), []byte("old\n"))
 	marker := filepath.Join(root, "mcp")
-	writeJSON(t, filepath.Join(root, ".agents/mcp.yaml"), mcpprot.Config{Servers: map[string]mcpprot.ServerConfig{"demo": mcpServer(t, marker, "touch")}})
+	writeJSON(t, filepath.Join(root, ".agents", mcpConfigName), mcpprot.Config{Servers: map[string]mcpprot.ServerConfig{"demo": mcpServer(t, marker, "touch")}})
 	var reviews []string
 	mainCalls := 0
 	instance := openTest(t, root, protocol.OpenOptions{Approval: protocol.ApprovalAuto, Provider: fakeProvider(func(ctx context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
