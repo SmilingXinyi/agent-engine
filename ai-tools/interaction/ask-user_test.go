@@ -42,3 +42,22 @@ func TestAskUserTool(t *testing.T) {
 		t.Fatalf("cancelled call reached callback: calls=%d err=%v", calls, err)
 	}
 }
+
+func TestAskUserChoicesAllowFreeText(t *testing.T) {
+	answer := "YAML 和 JSON 有什么区别？"
+	tool, err := NewAskUserTool(func(context.Context, protocol.UserQuestion) (string, error) {
+		return answer, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := []byte(`{"question":"Format?", "choices":["YAML","JSON"]}`)
+	response, err := tool.Execute(t.Context(), input)
+	if err != nil || response.Text() != answer {
+		t.Fatalf("response=%+v err=%v", response, err)
+	}
+	answer = " \t\n"
+	if _, err := tool.Execute(t.Context(), input); err == nil {
+		t.Fatal("accepted a blank answer")
+	}
+}

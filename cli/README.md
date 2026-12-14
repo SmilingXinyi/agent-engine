@@ -63,6 +63,8 @@ Cancellation, timeout, errors, and the step limit pause the queue. `/steer retry
 <details>
 <summary>Terminal editing</summary>
 
+When `ask_user` lists choices, enter a listed number to select one. You can also type your own answer or ask a follow-up question. The CLI sends any other nonblank input, including unlisted numbers, to the model as text.
+
 | Keys | Action |
 | --- | --- |
 | Enter | Submit the full input |

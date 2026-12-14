@@ -50,7 +50,7 @@ func TestTTYChatDualQueuesAndSteersAcrossToolPrompts(t *testing.T) {
 				return aiprot.ModelResponse{}, ctx.Err()
 			}
 			write := aiprot.ToolCall{ID: "write", Name: "write_file", Arguments: json.RawMessage(`{"path":"note","content":"hello"}`)}
-			ask := aiprot.ToolCall{ID: "ask", Name: "ask_user", Arguments: json.RawMessage(`{"question":"Choose a value"}`)}
+			ask := aiprot.ToolCall{ID: "ask", Name: "ask_user", Arguments: json.RawMessage(`{"question":"Format?","choices":["YAML","JSON"]}`)}
 			message := aiprot.Message{Role: aiprot.RoleAssistant, Parts: []aiprot.ContentPart{
 				{Type: aiprot.ContentToolCall, ToolCall: &write}, {Type: aiprot.ContentToolCall, ToolCall: &ask},
 			}}
@@ -92,12 +92,13 @@ func TestTTYChatDualQueuesAndSteersAcrossToolPrompts(t *testing.T) {
 		t.Fatalf("tool ran before approval: %v", err)
 	}
 	typeKeys(t, master, "y\r")
-	transcript.waitAfter(t, mark, "Answer:")
+	transcript.waitAfter(t, mark, "Answer (number or text):")
 	mark = transcript.mark()
-	typeKeys(t, master, "tool answer\r")
+	const followUp = "这两种格式有什么区别？"
+	typeKeys(t, master, followUp+"\r")
 	second := awaitChatRequest(t, requests)
 	last := second.Messages[len(second.Messages)-1].ToolResults()
-	if len(last) != 1 || last[0].Text() != "tool answer" {
+	if len(last) != 1 || last[0].Text() != followUp {
 		t.Fatalf("wrong answer passed to ask_user: %+v", last)
 	}
 	transcript.waitAfter(t, mark, "correct the draft")

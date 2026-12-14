@@ -249,20 +249,23 @@ func terminalQuestion(input *chatInput, output io.Writer, display *runDisplay) t
 				return "", err
 			}
 		}
+		prompt := "Answer: "
+		if len(question.Choices) > 0 {
+			prompt = "Answer (number or text): "
+		}
 		for {
-			answer, err := input.Read(ctx, "Answer: ", false)
+			answer, err := input.Read(ctx, prompt, false)
 			if err != nil {
 				return "", err
 			}
 			answer = strings.TrimSpace(answer)
-			if len(question.Choices) == 0 && answer != "" {
-				return answer, nil
-			}
-			index, err := strconv.Atoi(answer)
-			if err == nil && index >= 1 && index <= len(question.Choices) {
+			if index, err := strconv.Atoi(answer); err == nil && index >= 1 && index <= len(question.Choices) {
 				return question.Choices[index-1], nil
 			}
-			if _, err := fmt.Fprintln(output, "Enter a nonempty answer or one of the listed numbers."); err != nil {
+			if answer != "" {
+				return answer, nil
+			}
+			if _, err := fmt.Fprintln(output, "Enter a nonempty answer."); err != nil {
 				return "", err
 			}
 		}
