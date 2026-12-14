@@ -2,7 +2,7 @@
 
 与历史 `out/mcp-runtime` 相比，本模块直接输出 `ai-tool-loop/protocol.Tool`，去掉旧 Engine / Loop 的类型桥接。支持 stdio、Streamable HTTP、legacy SSE、自定义 HTTPClient / headers、环境变量覆盖、分页发现、名称前缀和连接释放；另有整服务 / 原始工具名禁用。
 
-在连接前校验 HTTP header 名称和控制字符。发现工具时要求 schema 为 JSON object，根 `type` 若存在也必须为 `object`。执行参数保留原始 JSON 值，避免大整数经 float64 转换后改变。非文本 MCP 内容仍作为 JSON 文本返回，视觉消息转换需要单独的模型适配。
+在连接前校验 HTTP header 名称和控制字符。发现工具时要求 schema 为 JSON object，根 `type` 若存在也必须为 `object`。执行参数保留原始 JSON 值，避免大整数经 float64 转换后改变。调用方可以用 `Config.ImageDirectory` 提供本地图片目录，视觉消息由调用方组装。
 
 使用官方 MCP Go SDK 连接服务器、发现工具并适配为 `ai-tool-loop/protocol.Tool`。生产代码只依赖循环的工具契约，不依赖 Agent；端到端测试使用 Agent 验证组合行为。调用方持有 Runtime，可在多次 Agent 请求间复用；用完后调用 `Close` 释放连接和子进程。
 
@@ -155,7 +155,9 @@ JSON 字符串按原样读取，不展开 `${ENV_VAR}`。`ServerConfig.HTTPClien
 
 禁用设置在 `Start` 时生效；修改配置后需要关闭旧 Runtime 并重新启动。
 
-Runtime 在启动时读取完整的工具列表；新增或删除服务器工具后需要重新启动 Runtime。启动失败会关闭已经连接的服务器。MCP 文本结果直接回传，结构化结果和其他内容以 JSON 文本回传；图片、音频不会作为模型多媒体输入发送。本次接入包含 MCP tools，Agent 仍使用非流式模式。
+Runtime 在启动时读取完整的工具列表。新增或删除服务器工具后需要重新启动 Runtime。启动失败会关闭已经连接的服务器。MCP 文本结果直接回传，结构化结果和其他内容以 JSON 文本回传。
+
+通过 Go 配置传入 `Config.ImageDirectory` 时，Runtime 把明确标记为图片的 MCP 内容保存为原始字节，并在工具结果中记录图片引用。文件名是内容的 SHA-256，关闭 Runtime 后文件仍可读取。调用方可以用 `protocol.ImageReferences` 读取引用，再用 `Runtime.ReadImage` 取回原图。清理由目录的提供方负责。目录为空时，图片沿用 JSON 文本格式。
 
 在工作区根目录执行本地测试，无需真实模型或外部 MCP 服务：
 

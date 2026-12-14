@@ -10,6 +10,21 @@ import (
 	"strings"
 )
 
+// ImageReferences reads the JSON-shaped metadata emitted on MCP tool results.
+func ImageReferences(metadata map[string]any) []ImageReference {
+	entries, _ := metadata[ImageReferencesKey].([]any)
+	references := make([]ImageReference, 0, len(entries))
+	for _, entry := range entries {
+		fields, _ := entry.(map[string]any)
+		id, _ := fields["id"].(string)
+		mimeType, _ := fields["mime_type"].(string)
+		if id != "" && mimeType != "" {
+			references = append(references, ImageReference{ID: id, MIMEType: mimeType})
+		}
+	}
+	return references
+}
+
 // LoadConfig reads and validates an MCP JSON file without starting any servers.
 func LoadConfig(path string) (Config, error) {
 	content, err := os.ReadFile(path)

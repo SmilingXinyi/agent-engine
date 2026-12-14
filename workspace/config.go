@@ -23,15 +23,18 @@ const (
 )
 
 var configTemplates = []struct{ name, content string }{
-	{workspaceConfigName, `# Set model and baseURL here or export AGENT_LLM_MODEL and AGENT_LLM_BASE_URL.
-# apiKeyEnv names an environment variable. Keep credentials in the environment.
+	{workspaceConfigName, `# Omit fields to inherit workspace defaults.
+# Set model and baseURL here or export AGENT_LLM_MODEL and AGENT_LLM_BASE_URL.
+# model: your-model
+# baseURL: https://your-provider.example/v1
+# apiKeyEnv: PROJECT_API_KEY
 # apiType: chat_completions
 # reasoningEffort: medium
 # loopMode: single
-modelMaxRetries: 2
-maxSteps: 40
-maxHistoryRounds: 10
-timeoutSeconds: 900
+# Optional runtime overrides include modelMaxRetries, maxSteps, and maxHistoryRounds.
+# Set turnTimeoutSeconds only when a turn needs a time limit.
+# Set compression for custom thresholds or disableCompression to true to turn it off.
+{}
 `},
 	{toolsConfigName, `# List the built-in tools this workspace can use.
 builtinTools:

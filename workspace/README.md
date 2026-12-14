@@ -27,20 +27,19 @@ model: your-model
 baseURL: https://your-provider.example/v1
 apiType: chat_completions
 apiKeyEnv: PROJECT_API_KEY
-modelMaxRetries: 2
-loopMode: single
-maxSteps: 40
-maxHistoryRounds: 10
-timeoutSeconds: 900
 ~~~
 
-Model fallback is `AGENT_MODEL`, then `AGENT_LLM_MODEL`; base URL falls back to `AGENT_LLM_BASE_URL`. API type is `chat_completions` by default, or `responses_api`. `apiKeyEnv` names an environment variable; absent that setting, read `AGENT_LLM_TOKEN` then `AGENT_LLM_API_KEY`. Authentication is optional. No `.env` file is automatically loaded. Zero limits use the defaults shown above; negative limits are invalid.
+Model fallback is `AGENT_MODEL`, then `AGENT_LLM_MODEL`. The base URL falls back to `AGENT_LLM_BASE_URL`. API type defaults to `chat_completions` and also accepts `responses_api`. When `apiKeyEnv` is omitted, Workspace checks `AGENT_LLM_TOKEN` then `AGENT_LLM_API_KEY`. Authentication is optional. Load any `.env` file before opening the workspace.
 
 Set `modelMaxRetries` to the number of additional attempts for a transient model request failure. The default is two, and zero disables retries. Set `reasoningEffort` for providers that accept reasoning effort or use `providerOptions` for provider-specific fields.
 
 `loopMode` defaults to `single`. Choose `dual` to support steering within a turn. The CLI owns its session queue. [CLI commands](../cli/README.md#commands-and-shortcuts)
 
-By default, `maxHistoryRounds` limits the number of complete rounds sent to the model. Add `compression: {}` to opt into trimming long tool results and summarizing older rounds when the limit is exceeded. Set `compression.contextWindow` to also trigger summaries by token occupancy. [Compression configuration](../compression/README_cn.md)
+Each turn defaults to at most 200 model calls. Override this with `maxSteps`. Set a positive `turnTimeoutSeconds` for a per-turn execution time limit. Omit it or set it to zero to use any deadline supplied by the caller.
+
+Workspace trims long tool results by default. It can summarize older history when the estimated context reaches 75% of the 32,768-token budget, or when history exceeds `maxHistoryRounds` (64 assistant replies with their tool results by default). The default retains four to eight recent rounds and the current user request.
+
+An explicit `compression` object replaces the Workspace preset. Set `disableCompression: true` to disable summarization and tool-result trimming. Workspace then sends the recent history up to `maxHistoryRounds`. Existing explicit limits still apply. Remove them to inherit the new defaults. [Compression configuration](../compression/README_cn.md)
 
 System context includes, in order, the workspace description, the verbatim contents of `.agents/prompt.md`, root `AGENTS.md` and skill metadata. Skill bodies are fetched through `get_skill`. Nothing is inherited from other projects. Configuration, prompt, project instructions and skills are fixed snapshots until reopening. Missing MCP/skills are empty; malformed files fail startup. Workspace and tools configuration files are required.
 
@@ -48,7 +47,7 @@ System context includes, in order, the workspace description, the verbatim conte
 
 `tools.yaml` uses the field names from the [built-in configuration](../ai-tools/README_cn.md). Only listed, enabled tools are available. Initialization explicitly lists file tools and Shell. File root and initial Shell directory must match the project root; empty settings or `"."` bind to that root. Disabled tools do not validate dependencies.
 
-Set `shell.timeoutSeconds` in `tools.yaml` to control individual Shell calls. The default is 30 seconds, subject to the remaining turn budget. Add `ask_user: {}` under `builtinTools` to let the model ask a question in an interactive CLI terminal.
+Set `shell.timeoutSeconds` in `tools.yaml` to control individual Shell calls. The default is 30 seconds. An earlier deadline inherited from the caller or the turn takes precedence. Add `ask_user: {}` under `builtinTools` to let the model ask a question in an interactive CLI terminal.
 
 `mcp.yaml` uses the `mcpServers` mapping and field names from the [MCP configuration](../mcp-runtime/README_cn.md), independently of tools configuration. Enabled stdio servers default to the project directory. Relative `dir` values and relative commands containing a path separator resolve against the project root; bare commands use PATH. Arguments are interpreted by the subprocess in its working directory. Startup failure closes resources already created.
 

@@ -7,7 +7,18 @@ import "net/http"
 // JSON uses mcpServers; ParseConfig also accepts the legacy servers key.
 type Config struct {
 	Servers map[string]ServerConfig `json:"mcpServers"`
+	// ImageDirectory is supplied by the caller. When empty, image results retain
+	// their original JSON representation. Files survive Runtime.Close.
+	ImageDirectory string `json:"-"`
 }
+
+// ImageReference identifies an image saved by the runtime, within its image directory.
+type ImageReference struct {
+	ID       string
+	MIMEType string
+}
+
+const ImageReferencesKey = "mcp_image_references"
 
 // ServerConfig selects Command for stdio or URL for Streamable HTTP / SSE.
 // HTTPClient can supply caller-specific TLS and timeout policy.

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
+	compressionprot "github.com/SmilingXinyi/agent-engine/compression/protocol"
 	"gopkg.in/yaml.v3"
 )
 
@@ -95,8 +96,11 @@ func (config Config) Validate() error {
 	if err := config.LoopMode.Validate(); err != nil {
 		return err
 	}
-	if config.MaxSteps < 0 || config.MaxHistoryRounds < 0 || config.TimeoutSeconds < 0 || int64(config.TimeoutSeconds) > math.MaxInt64/int64(time.Second) {
-		return fmt.Errorf("workspace limits must be nonnegative and timeout must fit time.Duration")
+	if config.MaxSteps < 0 || config.MaxHistoryRounds < 0 {
+		return fmt.Errorf("workspace step and history limits must be nonnegative")
+	}
+	if config.TurnTimeoutSeconds < 0 || int64(config.TurnTimeoutSeconds) > math.MaxInt64/int64(time.Second) {
+		return fmt.Errorf("turnTimeoutSeconds must be nonnegative and fit time.Duration")
 	}
 	if config.ModelMaxRetries != nil && *config.ModelMaxRetries < 0 {
 		return fmt.Errorf("modelMaxRetries must be nonnegative")
@@ -147,13 +151,25 @@ func (config Config) WithDefaults() Config {
 		config.ModelMaxRetries = &retries
 	}
 	if config.MaxSteps == 0 {
-		config.MaxSteps = 40
+		config.MaxSteps = 200
 	}
 	if config.MaxHistoryRounds == 0 {
-		config.MaxHistoryRounds = 10
+		config.MaxHistoryRounds = 64
 	}
-	if config.TimeoutSeconds == 0 {
-		config.TimeoutSeconds = 900
+	switch {
+	case config.DisableCompression:
+		config.Compression = nil
+	case config.Compression == nil:
+		keepRecentRounds := 4
+		config.Compression = &compressionprot.Config{
+			ContextWindow:    32768,
+			TriggerPercent:   75,
+			KeepRecentRounds: &keepRecentRounds,
+			MaxRecentRounds:  8,
+		}
+	default:
+		compression := config.Compression.Clone()
+		config.Compression = &compression
 	}
 	return config
 }

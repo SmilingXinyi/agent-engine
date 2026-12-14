@@ -573,9 +573,35 @@ func TestFailedResultPersistenceRecoversAsUnknown(t *testing.T) {
 	}
 }
 
-func TestWorkspaceTimeout(t *testing.T) {
+func TestWorkspaceDefaultTurnInheritsCallerDeadline(t *testing.T) {
+	var deadline time.Time
+	var hasDeadline bool
+	instance := openTest(t, newProject(t), protocol.OpenOptions{Provider: fakeProvider(func(ctx context.Context, _ aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+		deadline, hasDeadline = ctx.Deadline()
+		return answer("done"), nil
+	})})
+	parent := context.WithoutCancel(t.Context())
+	if _, err := instance.Execute(parent, "use the workspace defaults"); err != nil {
+		t.Fatal(err)
+	}
+	if hasDeadline {
+		t.Fatalf("unexpected default deadline: %s", deadline)
+	}
+
+	want := time.Now().Add(time.Minute)
+	bounded, cancel := context.WithDeadline(parent, want)
+	defer cancel()
+	if _, err := instance.Execute(bounded, "respect the caller deadline"); err != nil {
+		t.Fatal(err)
+	}
+	if !hasDeadline || !deadline.Equal(want) {
+		t.Fatalf("deadline = %s, present = %t, want %s", deadline, hasDeadline, want)
+	}
+}
+
+func TestWorkspaceTurnTimeout(t *testing.T) {
 	root := newProject(t)
-	writeJSON(t, filepath.Join(root, ".agents/workspace.yaml"), protocol.Config{Model: "test", TimeoutSeconds: 1})
+	writeJSON(t, filepath.Join(root, ".agents/workspace.yaml"), protocol.Config{Model: "test", TurnTimeoutSeconds: 1})
 	instance := openTest(t, root, protocol.OpenOptions{Provider: fakeProvider(func(ctx context.Context, _ aiprot.ModelRequest) (aiprot.ModelResponse, error) {
 		<-ctx.Done()
 		return aiprot.ModelResponse{}, ctx.Err()
@@ -679,7 +705,7 @@ func TestWorkspaceMCPProcess(t *testing.T) {
 	if toolName == "" {
 		toolName = "touch"
 	}
-	server.AddTool(&sdk.Tool{Name: toolName, InputSchema: json.RawMessage("{\"type\":\"object\"}")}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+	server.AddTool(&sdk.Tool{Name: toolName, InputSchema: json.RawMessage("{\"type\":\"object\"}")}, func(_ context.Context, request *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		directory, err := os.Getwd()
 		if err != nil {
 			return nil, err
@@ -687,7 +713,11 @@ func TestWorkspaceMCPProcess(t *testing.T) {
 		if err := os.WriteFile(marker+".called", []byte(directory), 0600); err != nil {
 			return nil, err
 		}
-		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: directory}}}, nil
+		content := []sdk.Content{&sdk.TextContent{Text: directory}}
+		if toolName == "render" && string(request.Params.Arguments) != `{"text_only":true}` {
+			content = append(content, &sdk.ImageContent{Data: []byte(testMCPImage), MIMEType: "image/png"})
+		}
+		return &sdk.CallToolResult{Content: content}, nil
 	})
 	err := server.Run(context.Background(), &sdk.StdioTransport{})
 	_ = os.WriteFile(marker+".closed", []byte("closed"), 0600)

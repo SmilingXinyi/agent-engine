@@ -4,14 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
+	"github.com/SmilingXinyi/agent-engine/mcp-runtime/protocol"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func sessionTools(ctx context.Context, serverName string, session *sdk.ClientSession, disabledTools []string) ([]loopprot.Tool, error) {
+func sessionTools(ctx context.Context, serverName string, session *sdk.ClientSession, disabledTools []string, images *os.Root) ([]loopprot.Tool, error) {
 	var tools []loopprot.Tool
 	disabled := make(map[string]bool, len(disabledTools))
 	for _, name := range disabledTools {
@@ -50,7 +52,7 @@ func sessionTools(ctx context.Context, serverName string, session *sdk.ClientSes
 				if err != nil {
 					return aiprot.ToolResult{}, fmt.Errorf("call MCP tool %q: %w", name, err)
 				}
-				return toolResult(response)
+				return toolResult(response, images)
 			},
 		})
 	}
@@ -76,16 +78,25 @@ func toolDefinition(serverName string, tool *sdk.Tool) (aiprot.ToolDefinition, e
 	return aiprot.ToolDefinition{Name: name, Description: tool.Description, InputSchema: schema}, nil
 }
 
-// toolResult retains text directly and serializes other MCP content as JSON
-// text, so both SDK API formats can consume it without dropping content.
-func toolResult(response *sdk.CallToolResult) (aiprot.ToolResult, error) {
+func toolResult(response *sdk.CallToolResult, images *os.Root) (aiprot.ToolResult, error) {
 	if response == nil {
 		return aiprot.ToolResult{}, fmt.Errorf("MCP tool returned no result")
 	}
 	result := aiprot.ToolResult{IsError: response.IsError}
+	var references []any
 	for _, content := range response.Content {
 		if text, ok := content.(*sdk.TextContent); ok {
 			result.Content = append(result.Content, aiprot.ContentPart{Type: aiprot.ContentText, Text: text.Text})
+			continue
+		}
+		if image, ok := content.(*sdk.ImageContent); ok && images != nil {
+			reference, err := saveImage(images, image.Data, image.MIMEType)
+			if err != nil {
+				return aiprot.ToolResult{}, fmt.Errorf("save MCP tool image: %w", err)
+			}
+			references = append(references, map[string]any{"id": reference.ID, "mime_type": reference.MIMEType})
+			result.Content = append(result.Content, aiprot.ContentPart{Type: aiprot.ContentText,
+				Text: fmt.Sprintf("\n[MCP image %s saved locally]\n", reference.ID)})
 			continue
 		}
 		data, err := json.Marshal(content)
@@ -100,6 +111,9 @@ func toolResult(response *sdk.CallToolResult) (aiprot.ToolResult, error) {
 			return aiprot.ToolResult{}, fmt.Errorf("encode MCP structured content: %w", err)
 		}
 		result.Content = append(result.Content, aiprot.ContentPart{Type: aiprot.ContentText, Text: string(data)})
+	}
+	if len(references) > 0 {
+		result.Metadata = map[string]any{protocol.ImageReferencesKey: references}
 	}
 	return result, nil
 }

@@ -93,17 +93,12 @@ agent-engine chat
 model: your-model
 baseURL: https://your-provider.example/v1
 apiType: chat_completions
-modelMaxRetries: 2
-loopMode: single
-maxSteps: 40
-maxHistoryRounds: 10
-timeoutSeconds: 900
 ```
 
 - 字段可省略。`model` 依次回退到 `AGENT_MODEL` 和 `AGENT_LLM_MODEL`，`baseURL` 回退到 `AGENT_LLM_BASE_URL`。`apiType` 可设为默认的 `chat_completions` 或 `responses_api`。
 - 凭据可通过 `apiKeyEnv` 指定环境变量名。省略该字段时依次读取 `AGENT_LLM_TOKEN` 和 `AGENT_LLM_API_KEY`。如使用 `.env`，请先在进程外加载。
 - `modelMaxRetries` 是暂时性模型请求失败后的追加尝试次数，设为 `0` 关闭重试。推理强度和供应商原生参数分别用 `reasoningEffort` 与 `providerOptions`。
-- `maxHistoryRounds` 默认限制发给模型的完整轮数。添加 `compression: {}` 可启用工具结果裁剪和历史摘要。 [压缩配置](../compression/README_cn.md)
+- CLI 继承 Workspace 的运行默认值，单轮最多 200 次模型调用，默认不设单轮执行时限。可用 `turnTimeoutSeconds` 设置时限，或用 `disableCompression: true` 关闭默认启用的上下文压缩。 [Workspace 默认值](../workspace/README_cn.md#目录与配置)
 
 系统上下文按顺序包含工作区说明、`prompt.md`、项目根目录的 `AGENTS.md` 和 Skill 元数据。启用子代理时再附加委派说明。修改后重新打开会话以加载配置。文件工具在项目根目录内操作，Shell 从项目根目录启动。Shell 默认单次 30 秒，有效时限受当前轮剩余时间约束。在 `builtinTools` 添加 `ask_user: {}` 可启用交互式提问。 [Workspace 配置](../workspace/README_cn.md#目录与配置) · [内置工具](../ai-tools/README_cn.md) · [MCP 配置](../mcp-runtime/README_cn.md)
 
