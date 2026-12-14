@@ -49,7 +49,7 @@ apiKeyEnv: PROJECT_API_KEY
 
 在 `tools.yaml` 设置 `shell.timeoutSeconds` 可调整单次 Shell 时限，默认 30 秒。调用方或当前轮带有更早的截止时间时，以更早的为准。将 `builtinTools.ask_user.disabled` 设为 `false` 可让模型在交互终端向用户提问。
 
-`mcp.json` 使用 `mcpServers` 映射，缺少此文件时仍会读取旧的 `mcp.yaml`。字段参见 [mcp-runtime 配置](../mcp-runtime/README_cn.md)。
+`mcp.json` 使用 `mcpServers` 映射。字段参见 [mcp-runtime 配置](../mcp-runtime/README_cn.md)。
 
 ~~~json
 {

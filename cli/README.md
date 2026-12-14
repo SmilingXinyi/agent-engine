@@ -104,7 +104,7 @@ apiType: chat_completions
 
 The system context includes the workspace description, `prompt.md`, root `AGENTS.md`, and skill metadata in that order. Delegation instructions follow when subagents are enabled. Reopen the workspace to load changes. File tools are scoped to the project root. Shell starts in the project root. Shell defaults to 30 seconds, subject to the time remaining in the turn. Set `builtinTools.ask_user.disabled` to `false` to enable interactive questions. [Workspace configuration](../workspace/README.md#project-configuration) · [Built-in tools](../ai-tools/README_cn.md) · [MCP configuration](../mcp-runtime/README_cn.md)
 
-**Upgrading.** Convert `workspace.json`, `tools.json`, and subagent configuration files to `.yaml`. Move any legacy `systemPrompt` into `prompt.md`. Workspace reads legacy `mcp.yaml` when `mcp.json` is absent. Existing NDJSON history and compression checkpoints can still be loaded.
+**Upgrading.** Convert `workspace.json`, `tools.json`, and subagent configuration files to `.yaml`. Move any legacy `systemPrompt` into `prompt.md`. Existing NDJSON history and compression checkpoints can still be loaded.
 
 ## Approvals and recovery
 

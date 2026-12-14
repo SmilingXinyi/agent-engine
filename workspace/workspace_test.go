@@ -661,7 +661,7 @@ func TestConfigBoundariesAndInitPreservesFiles(t *testing.T) {
 	}
 }
 
-func TestMCPConfigPathsAndLegacyFallback(t *testing.T) {
+func TestMCPConfigUsesOnlyJSON(t *testing.T) {
 	root := newProject(t)
 	agents := filepath.Join(root, ".agents")
 	jsonPath := filepath.Join(agents, mcpConfigName)
@@ -671,17 +671,17 @@ func TestMCPConfigPathsAndLegacyFallback(t *testing.T) {
 	if err := os.Remove(jsonPath); err != nil {
 		t.Fatal(err)
 	}
-	legacy := []byte("mcpServers:\n  legacy: {disabled: true}\n")
-	writeFile(t, filepath.Join(agents, legacyMCPConfigName), legacy)
+	yaml := []byte("mcpServers:\n  sample: {disabled: true}\n")
+	writeFile(t, filepath.Join(agents, "mcp.yaml"), yaml)
+	_, config, _, err := loadResources(root, "", nil)
+	if err != nil || len(config.Servers) != 0 {
+		t.Fatalf("expected an empty MCP config when JSON is absent, got %+v, %v", config, err)
+	}
 	if err := Init(root); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(jsonPath); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("init shadowed the legacy MCP config: %v", err)
-	}
-	_, config, _, err := loadResources(root, "", nil)
-	if err != nil || !config.Servers["legacy"].Disabled {
-		t.Fatalf("legacy config = %+v, err = %v", config, err)
+	if config, err := mcpprot.LoadConfig(jsonPath); err != nil || len(config.Servers) != 0 {
+		t.Fatalf("expected init to create empty MCP JSON, got %+v, %v", config, err)
 	}
 	writeFile(t, jsonPath, []byte(`{"mcpServers":{"shared":{"command":"./bin/server","dir":".."}}}`))
 	_, config, _, err = loadResources(root, "", nil)
@@ -698,9 +698,9 @@ func TestMCPConfigPathsAndLegacyFallback(t *testing.T) {
 			t.Fatalf("MCP paths = %+v", server)
 		}
 	}
-	writeFile(t, jsonPath, legacy)
+	writeFile(t, jsonPath, yaml)
 	if _, _, _, err := loadResources(root, "", nil); err == nil || !strings.Contains(err.Error(), mcpConfigName) {
-		t.Fatalf("expected invalid JSON to fail without falling back, got %v", err)
+		t.Fatalf("expected an error for YAML content in mcp.json, got %v", err)
 	}
 }
 

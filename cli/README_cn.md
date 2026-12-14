@@ -104,7 +104,7 @@ apiType: chat_completions
 
 系统上下文按顺序包含工作区说明、`prompt.md`、项目根目录的 `AGENTS.md` 和 Skill 元数据。启用子代理时再附加委派说明。修改后重新打开会话以加载配置。文件工具在项目根目录内操作，Shell 从项目根目录启动。Shell 默认单次 30 秒，有效时限受当前轮剩余时间约束。将 `builtinTools.ask_user.disabled` 设为 `false` 可启用交互式提问。 [Workspace 配置](../workspace/README_cn.md#目录与配置) · [内置工具](../ai-tools/README_cn.md) · [MCP 配置](../mcp-runtime/README_cn.md)
 
-**升级配置。** 将 `workspace.json`、`tools.json` 及子代理配置转换成对应的 `.yaml` 文件。旧的 `systemPrompt` 文字移入 `prompt.md`。缺少 `mcp.json` 时仍会读取旧的 `mcp.yaml`。已有 NDJSON 历史和压缩检查点可继续读取。
+**升级配置。** 将 `workspace.json`、`tools.json` 及子代理配置转换成对应的 `.yaml` 文件。旧的 `systemPrompt` 文字移入 `prompt.md`。已有 NDJSON 历史和压缩检查点可继续读取。
 
 ## 审批与历史恢复
 

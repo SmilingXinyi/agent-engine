@@ -49,7 +49,7 @@ System context includes, in order, the workspace description, the verbatim conte
 
 Set `shell.timeoutSeconds` in `tools.yaml` to control individual Shell calls. The default is 30 seconds. An earlier deadline inherited from the caller or the turn takes precedence. Set `builtinTools.ask_user.disabled` to `false` to let the model ask a question in an interactive CLI terminal.
 
-`mcp.json` uses the `mcpServers` mapping and field names from the [MCP configuration](../mcp-runtime/README_cn.md). Workspace reads legacy `mcp.yaml` when `mcp.json` is absent. Enabled stdio servers default to the project directory. Relative `dir` values and relative commands containing a path separator resolve against the project root. Bare commands use PATH. Arguments are interpreted by the subprocess in its working directory. Startup failure closes resources already created.
+`mcp.json` uses the `mcpServers` mapping and field names from the [MCP configuration](../mcp-runtime/README_cn.md). Enabled stdio servers default to the project directory. Relative `dir` values and relative commands containing a path separator resolve against the project root. Bare commands use PATH. Arguments are interpreted by the subprocess in its working directory. Startup failure closes resources already created.
 
 The default `ApprovalWrites` policy automatically permits only local `read_file`, `list_directory` and `get_skill`. Writes, patches, Shell and every MCP tool require the caller’s approval callback. **Migration warning** `ApprovalAll` formerly prompted for every tool. It now skips approval for all enabled tools, taking over the old behavior of `ApprovalAuto`.
 

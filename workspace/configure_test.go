@@ -77,6 +77,7 @@ func TestConfigureRejectsInvalidOrUnreviewedWrites(t *testing.T) {
 		concurrentEdit bool
 	}{
 		{name: "unknown file", proposal: map[string]string{"../outside": "oops"}},
+		{name: "MCP YAML filename", proposal: map[string]string{"mcp.yaml": "mcpServers: {}"}},
 		{name: "invalid YAML", proposal: map[string]string{toolsConfigName: "builtinTools: {unknown: {}}"}},
 		{name: "YAML in MCP JSON", proposal: map[string]string{mcpConfigName: "mcpServers: {}"}},
 		{name: "concurrent edit", proposal: map[string]string{promptName: "suggestion"}, concurrentEdit: true},
