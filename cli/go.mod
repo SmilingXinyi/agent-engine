@@ -13,6 +13,7 @@ require (
 	github.com/charmbracelet/bubbletea v1.3.10
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/creack/pty v1.1.24
+	github.com/joho/godotenv v1.5.1
 	github.com/knz/bubbline v0.0.0-20251201090646-433e881e9884
 )
 
