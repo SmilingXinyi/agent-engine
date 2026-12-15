@@ -41,7 +41,8 @@ apiKeyEnv: PROJECT_API_KEY
 - 默认启用压缩。裁剪长工具结果后，估算的上下文达到 32,768 token 预算的 75%，或历史超过 `maxHistoryRounds`（默认 64 组模型回复及其工具结果）时，摘要器会处理可压缩的旧内容。默认保留最近 4–8 组原始记录和当前用户请求。
 - 显式设置 `compression` 会整体覆盖 Workspace 的压缩预设。用 `disableCompression: true` 关闭摘要和工具结果裁剪，此时仅保留 `maxHistoryRounds` 指定的近期记录。已有配置中的显式运行限额继续生效。删除这些字段即可继承新默认值。[压缩配置](../compression/README_cn.md)
 - CLI 从进程环境读取凭据，也可由调用方自行加载。
-- 系统提示由基础 workspace 说明、`.agents/prompt.md` 原文、根目录 `AGENTS.md` 和本地 skills 元数据目录组成。不向上或递归查找其他 `AGENTS.md`；Skill 正文通过 `get_skill` 按需读取。
+- 系统提示由基础 workspace 说明、`.agents/prompt.md` 原文、根目录 `AGENTS.md` 和 Skill 元数据目录组成。不向上或递归查找其他 `AGENTS.md`。Skill 正文通过 `get_skill` 按需读取。
+- 宿主可通过 `OpenOptions.BuiltinSkills` 提供内置 Skill，与项目 Skill 共用目录，名称重复会导致打开失败。CLI 通过该选项提供 `agent-engine-config`。
 - `prompt.md` 可选，缺失或为空时不追加自定义提示词，其他读取错误会导致打开失败。初始化创建空文件，不覆盖已有内容。迁移时把旧配置中的 `systemPrompt` 移到 `.agents/prompt.md`。
 - 配置、指令与 skills 在打开时固定快照，修改后退出重开。缺失的 `mcp.json` 或 skills 目录视为空；存在但格式无效则打开失败。workspace 和内置工具配置文件必需。
 

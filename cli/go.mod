@@ -4,6 +4,7 @@ go 1.26.10
 
 require (
 	charm.land/bubbletea/v2 v2.2.0
+	github.com/SmilingXinyi/agent-engine/agent-skill v0.0.0
 	github.com/SmilingXinyi/agent-engine/ai-sdk v0.7.0
 	github.com/SmilingXinyi/agent-engine/ai-tool-loop v0.1.0
 	github.com/SmilingXinyi/agent-engine/ai-tools v0.0.0
@@ -19,7 +20,6 @@ require (
 
 require (
 	github.com/SmilingXinyi/agent-engine/agent v0.0.0 // indirect
-	github.com/SmilingXinyi/agent-engine/agent-skill v0.0.0 // indirect
 	github.com/SmilingXinyi/agent-engine/mcp-runtime v0.0.0 // indirect
 	github.com/atotto/clipboard v0.1.4 // indirect
 	github.com/aymanbagabas/go-osc52/v2 v2.0.1 // indirect

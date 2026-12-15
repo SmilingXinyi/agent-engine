@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	agentskill "github.com/SmilingXinyi/agent-engine/agent-skill"
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
 	cliprot "github.com/SmilingXinyi/agent-engine/cli/protocol"
@@ -98,6 +99,84 @@ func TestVersionCommand(t *testing.T) {
 	}
 	if !strings.Contains(output.String(), "agent-engine --version") {
 		t.Fatal(output.String())
+	}
+}
+
+func TestChatConfigSkillAndProjectSkill(t *testing.T) {
+	root := project(t)
+	skills := filepath.Join(root, ".agents", "skills")
+	if err := os.Mkdir(filepath.Join(skills, "check-links"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	builtin, err := agentskill.Parse(configSkillSource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(id, name, arguments string) aiprot.ModelResponse {
+		toolCall := aiprot.ToolCall{ID: id, Name: name, Arguments: json.RawMessage(arguments)}
+		return aiprot.ModelResponse{Message: aiprot.Message{Role: aiprot.RoleAssistant, Parts: []aiprot.ContentPart{{Type: aiprot.ContentToolCall, ToolCall: &toolCall}}}}
+	}
+	requests := 0
+	options := protocol.OpenOptions{Provider: cliProvider(func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+		requests++
+		system := request.Messages[0].Text()
+		if !strings.Contains(system, builtin.Description) || strings.Contains(system, builtin.Body) ||
+			(strings.Contains(system, "Check local links") != (requests >= 4)) {
+			t.Errorf("unexpected skill listing on request %d: %s", requests, system)
+		}
+		switch requests {
+		case 1:
+			return call("config", "get_skill", `{"name":"agent-engine-config"}`), nil
+		case 2:
+			results := request.Messages[len(request.Messages)-1].ToolResults()
+			if len(results) != 1 || results[0].Text() != builtin.Body {
+				t.Errorf("expected full built-in instructions, got %v", results)
+			}
+			return call("install", "write_file", `{"path":".agents/skills/check-links/SKILL.md","content":"---\nname: check-links\ndescription: Check local links\n---\nInspect link targets."}`), nil
+		case 4:
+			return call("project", "get_skill", `{"name":"check-links"}`), nil
+		case 5:
+			results := request.Messages[len(request.Messages)-1].ToolResults()
+			if len(results) != 1 || !strings.Contains(results[0].Text(), "Inspect link targets.") {
+				t.Errorf("unexpected project skill: %v", results)
+			}
+		}
+		return aiprot.ModelResponse{Message: aiprot.TextMessage(aiprot.RoleAssistant, "done")}, nil
+	})}
+	var output bytes.Buffer
+	for _, input := range []string{"安装 check-links skill\ny\n/exit\n", "检查链接\n/exit\n"} {
+		if err := chat(t.Context(), root, options, io.NopCloser(strings.NewReader(input)), &output, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if requests != 5 || !strings.Contains(output.String(), "Execute write_file") || strings.Contains(output.String(), "Execute get_skill") {
+		t.Fatal(output.String())
+	}
+	local, err := agentskill.Load(skills)
+	if err != nil || len(local) != 1 || local[0].Name != "check-links" {
+		t.Fatalf("local skills=%v err=%v", local, err)
+	}
+}
+
+func TestChatRejectsDuplicateConfigSkill(t *testing.T) {
+	root := project(t)
+	path := filepath.Join(root, ".agents/skills/SKILL.md")
+	if err := os.WriteFile(path, []byte(configSkillSource), 0600); err != nil {
+		t.Fatal(err)
+	}
+	options := protocol.OpenOptions{Provider: cliProvider(nil)}
+	err := chat(t.Context(), root, options, io.NopCloser(strings.NewReader("/exit\n")), io.Discard, nil)
+	if err == nil || !strings.Contains(err.Error(), `duplicate skill "agent-engine-config"`) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// The host chooses which built-ins to supply. The same project opens
+	// without a name conflict outside the CLI.
+	instance, err := workspace.Open(t.Context(), root, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := instance.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -503,7 +582,7 @@ func TestChatShellPurposeApprovalAndHistory(t *testing.T) {
 				}
 				requests++
 				if requests == 1 {
-					if len(request.Tools) != 1 || request.Tools[0].Name != "shell" {
+					if len(request.Tools) != 2 || request.Tools[0].Name != "shell" || request.Tools[1].Name != "get_skill" {
 						t.Fatalf("tools=%v", request.Tools)
 					}
 					var schema struct {

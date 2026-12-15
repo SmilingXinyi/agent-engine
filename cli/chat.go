@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	agentskill "github.com/SmilingXinyi/agent-engine/agent-skill"
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
 	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
@@ -18,9 +20,17 @@ import (
 	"github.com/knz/bubbline"
 )
 
+//go:embed skills/agent-engine-config/SKILL.md
+var configSkillSource string
+
 func chat(ctx context.Context, directory string, options protocol.OpenOptions, input io.ReadCloser, output io.Writer, signals <-chan os.Signal, settings ...chatDisplayOptions) (err error) {
 	prompts := newChatInput(input, output)
 	defer prompts.Close()
+	configSkill, err := agentskill.Parse(configSkillSource)
+	if err != nil {
+		return fmt.Errorf("parse built-in configuration skill: %w", err)
+	}
+	options.BuiltinSkills = append(options.BuiltinSkills, configSkill)
 	var settingsValue chatDisplayOptions
 	if len(settings) > 0 {
 		settingsValue = settings[0]
@@ -135,6 +145,7 @@ func (turns *chatTurns) readPrompt(ctx context.Context, instance *workspace.Work
 			return turnPrompt{}, io.EOF
 		case "/help":
 			fmt.Fprintln(turns.output, "/help show commands · /history show JSON · /reset clear context · /exit close workspace")
+			fmt.Fprintln(turns.output, "Ask in chat to configure this workspace, add an MCP server, or install a skill. Reopen to load changes.")
 			fmt.Fprintln(turns.output, "/loop [single|dual] set next turn mode · /queue show queue · /queue resume continue queue · /steer retry resend unapplied steering")
 			if prompts.editor != nil {
 				fmt.Fprintln(turns.output, "Enter: send | Shift+Enter: newline on supported terminals | Up/Down: edit/history | Ctrl+R: history search | Ctrl+C: clear draft or exit when empty | Ctrl+D: EOF on an empty line")

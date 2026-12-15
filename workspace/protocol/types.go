@@ -5,6 +5,7 @@ import (
 	"context"
 	"time"
 
+	skillprot "github.com/SmilingXinyi/agent-engine/agent-skill/protocol"
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
 	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
@@ -83,6 +84,9 @@ type Config struct {
 // errors stop the existing loop. Warn reports repairs and interrupted runs.
 // RequireShellPurpose adds a model-provided goal to built-in Shell calls.
 type OpenOptions struct {
+	// BuiltinSkills shares the get_skill catalog with project skills. Names
+	// must be unique across both sources.
+	BuiltinSkills       []skillprot.Skill
 	Provider            aiprot.Provider
 	Approval            ApprovalMode
 	RequireShellPurpose bool
