@@ -44,15 +44,45 @@ compression:
   summaryModel: "" # Use the conversation model.
   summaryProviderOptions: {}
 `},
-	{toolsConfigName, fmt.Sprintf(`# Enable tools explicitly. ask_user requires interactive input from the host.
-builtinTools:
-  read_file: {disabled: false}
-  list_directory: {disabled: false}
-  write_file: {disabled: false}
-  apply_patch: {disabled: false}
-  shell: {disabled: false}
-  ask_user: {disabled: true}
-filesystem:
+	{toolsConfigName, toolsConfigTemplate(nil)},
+	{mcpConfigName, `{
+  "mcpServers": {}
+}
+`},
+	{promptName, ""},
+}
+
+func builtinToolGroups() []protocol.BuiltinToolGroup {
+	return []protocol.BuiltinToolGroup{
+		{Label: "File operations", Tools: []protocol.BuiltinToolOption{
+			{Name: toolsprot.ReadFile},
+			{Name: toolsprot.ListDirectory},
+			{Name: toolsprot.WriteFile},
+			{Name: toolsprot.ApplyPatch},
+		}},
+		{Label: "Command execution", Tools: []protocol.BuiltinToolOption{
+			{Name: toolsprot.Shell},
+		}},
+		{Label: "User interaction", Tools: []protocol.BuiltinToolOption{
+			{Name: toolsprot.AskUser, Default: toolsprot.ToolConfig{Disabled: true}},
+		}},
+	}
+}
+
+func toolsConfigTemplate(overrides map[string]toolsprot.ToolConfig) string {
+	var config strings.Builder
+	config.WriteString("# Enable tools explicitly. ask_user requires interactive input from the host.\nbuiltinTools:\n")
+	for _, group := range builtinToolGroups() {
+		fmt.Fprintf(&config, "  # %s\n", group.Label)
+		for _, tool := range group.Tools {
+			setting, overridden := overrides[tool.Name]
+			if !overridden {
+				setting = tool.Default
+			}
+			fmt.Fprintf(&config, "  %s: {disabled: %t}\n", tool.Name, setting.Disabled)
+		}
+	}
+	fmt.Fprintf(&config, `filesystem:
   root: "." # The workspace root.
   maxReadBytes: %d
   maxWriteBytes: %d
@@ -64,17 +94,18 @@ shell:
   timeoutSeconds: %d
   maxOutputBytes: %d
 `, toolsprot.DefaultMaxReadBytes, toolsprot.DefaultMaxWriteBytes, toolsprot.DefaultMaxPatchBytes,
-		toolsprot.DefaultMaxEntries, toolsprot.DefaultTimeoutSeconds, toolsprot.DefaultMaxOutputBytes)},
-	{mcpConfigName, `{
-  "mcpServers": {}
-}
-`},
-	{promptName, ""},
+		toolsprot.DefaultMaxEntries, toolsprot.DefaultTimeoutSeconds, toolsprot.DefaultMaxOutputBytes)
+	return config.String()
 }
 
 // Init creates a workspace without overwriting existing configuration. The
 // target project directory must already exist. No providers or tools are run.
-func Init(directory string) (err error) {
+func Init(directory string) error {
+	return InitWithOptions(directory, protocol.InitOptions{})
+}
+
+// InitWithOptions allows the caller to select built-in tools during Init.
+func InitWithOptions(directory string, options protocol.InitOptions) (err error) {
 	root, err := projectRoot(directory)
 	if err != nil {
 		return err
@@ -94,9 +125,21 @@ func Init(directory string) (err error) {
 		return err
 	}
 	// Check legacy files before creating templates that would shadow them.
+	var selectedTools map[string]toolsprot.ToolConfig
 	for _, name := range []string{workspaceConfigName, toolsConfigName} {
-		if _, err := protocol.ReadYAMLConfig(filepath.Join(agents, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		_, err := protocol.ReadYAMLConfig(filepath.Join(agents, name))
+		missing := errors.Is(err, os.ErrNotExist)
+		if err != nil && !missing {
 			return err
+		}
+		if name == toolsConfigName && missing && options.SelectBuiltinTools != nil {
+			selectedTools, err = options.SelectBuiltinTools(builtinToolGroups())
+			if err != nil {
+				return err
+			}
+			if err := (toolsprot.Config{BuiltinTools: selectedTools}).Validate(); err != nil {
+				return err
+			}
 		}
 	}
 	for _, config := range configTemplates {
@@ -108,7 +151,11 @@ func Init(directory string) (err error) {
 		if err != nil {
 			return err
 		}
-		_, writeErr := file.WriteString(config.content)
+		content := config.content
+		if config.name == toolsConfigName && len(selectedTools) > 0 {
+			content = toolsConfigTemplate(selectedTools)
+		}
+		_, writeErr := file.WriteString(content)
 		if err := errors.Join(writeErr, file.Sync(), file.Close()); err != nil {
 			return err
 		}

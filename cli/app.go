@@ -10,7 +10,6 @@ import (
 	"sync"
 
 	cliprot "github.com/SmilingXinyi/agent-engine/cli/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace"
 	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
 
@@ -82,7 +81,7 @@ func Run(ctx context.Context, args []string, options cliprot.Options) error {
 		}
 		switch command {
 		case "init":
-			fmt.Fprintln(output, "Create workspace YAML templates and an empty prompt.")
+			fmt.Fprintln(output, "Create workspace templates and select built-in tools in an interactive terminal.")
 		case "configure":
 			fmt.Fprintln(output, "Generate, preview, and approve project-specific workspace configuration.")
 		case "chat":
@@ -111,11 +110,7 @@ func Run(ctx context.Context, args []string, options cliprot.Options) error {
 	}
 	switch command {
 	case "init":
-		if err := workspace.Init(directory); err != nil {
-			return err
-		}
-		_, err := fmt.Fprintln(output, "Workspace initialized. Add .agents/state/ to your version-control ignore rules.\nExport AGENT_LLM_MODEL and AGENT_LLM_BASE_URL, then run agent-engine configure or chat.")
-		return err
+		return initialize(ctx, directory, input, output, signals)
 	case "configure":
 		return configure(ctx, directory, input, output, signals)
 	}

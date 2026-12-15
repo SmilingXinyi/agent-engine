@@ -31,6 +31,23 @@ const (
 	LoopDual   LoopMode = "dual"
 )
 
+type BuiltinToolOption struct {
+	Name    string
+	Default toolsprot.ToolConfig
+}
+
+type BuiltinToolGroup struct {
+	Label string
+	Tools []BuiltinToolOption
+}
+
+// InitOptions selects settings for a new workspace. SelectBuiltinTools is
+// called only when tools.yaml is missing. Its entries override the displayed
+// defaults by tool name. An error stops initialization before config files are written.
+type InitOptions struct {
+	SelectBuiltinTools func([]BuiltinToolGroup) (map[string]toolsprot.ToolConfig, error)
+}
+
 // TurnOptions overrides the configured loop mode for one execution. Steering
 // accepts additional input only in dual mode. Use a new handle for each turn.
 type TurnOptions struct {

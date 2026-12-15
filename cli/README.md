@@ -34,6 +34,8 @@ agent-engine chat
 
 `init` creates complete workspace and tool YAML templates and an MCP JSON template in an existing directory. It preserves existing files. For project-specific settings, run `agent-engine configure` before chatting. It analyzes selected project files with the configured model, previews proposed changes and missing inputs, and writes after approval. Existing MCP server settings are preserved. Add `.agents/state/` to your project's version-control ignore rules.
 
+When creating `.agents/tools.yaml` in an interactive terminal, `init` lists the built-in tools by category with the Workspace defaults selected. Enter tool numbers separated by spaces to toggle them, then press Enter on an empty line to save. Non-interactive initialization uses the Workspace defaults.
+
 ## Commands and shortcuts
 
 | Command | Purpose |
@@ -128,7 +130,7 @@ go test -race ./cli/... ./workspace/... ./ai-tools/...
 sh cli/scripts/install_test.sh
 ```
 
-For embedding, call `cli.Run(ctx, args, cliprot.Options{Input: input, Output: output, Signals: signals})` with `cliprot` imported from `cli/protocol`. Input and output are required. The caller registers the optional signal channel. `chat` and `configure` own and close input, while output stays caller-owned. Use the workspace Go API to manage sessions directly. [Workspace API](../workspace/README.md#go-api-and-tests) · [Workspace-wide tests](../README.md#development-and-releases)
+For embedding, call `cli.Run(ctx, args, cliprot.Options{Input: input, Output: output, Signals: signals})` with `cliprot` imported from `cli/protocol`. Input and output are required. The caller registers the optional signal channel. `chat`, `configure`, and `init` with a tool selection prompt own and close input. The caller owns output. Use the workspace Go API to manage sessions directly. [Workspace API](../workspace/README.md#go-api-and-tests) · [Workspace-wide tests](../README.md#development-and-releases)
 
 ## Publishing
 

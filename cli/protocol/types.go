@@ -7,8 +7,8 @@ import (
 )
 
 // Options supplies streams and an optional signal channel. The caller registers
-// signals; nil Signals disables signal-channel handling. Chat owns and closes
-// Input, but Output remains caller-owned.
+// signals; nil Signals disables signal-channel handling. Interactive commands
+// own and close Input when used. Output remains caller-owned.
 type Options struct {
 	Input   io.ReadCloser
 	Output  io.Writer

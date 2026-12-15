@@ -69,15 +69,22 @@ type chatInput struct {
 
 func newChatInput(reader io.ReadCloser, output io.Writer) *chatInput {
 	input := &chatInput{reader: reader, output: output, done: make(chan struct{})}
-	stdin, isFile := reader.(*os.File)
-	stdout := outputFile(output)
-	if isFile && stdout != nil && term.IsTerminal(stdin.Fd()) && term.IsTerminal(stdout.Fd()) && os.Getenv("TERM") != "dumb" {
+	if stdout := interactiveOutput(reader, output); stdout != nil {
 		input.editor = newEditor(true)
 		input.terminalOutput = stdout
 	} else {
 		input.lines = readLines(reader, input.done)
 	}
 	return input
+}
+
+func interactiveOutput(reader io.ReadCloser, output io.Writer) *os.File {
+	stdin, isFile := reader.(*os.File)
+	stdout := outputFile(output)
+	if isFile && stdout != nil && term.IsTerminal(stdin.Fd()) && term.IsTerminal(stdout.Fd()) && os.Getenv("TERM") != "dumb" {
+		return stdout
+	}
+	return nil
 }
 
 func outputFile(output io.Writer) *os.File {
