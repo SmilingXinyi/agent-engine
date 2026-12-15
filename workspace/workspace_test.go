@@ -728,6 +728,21 @@ func TestInitWritesExplicitRuntimeDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	wantToolGroups := `builtinTools:
+  # File operations
+  read_file: {disabled: false}
+  list_directory: {disabled: false}
+  write_file: {disabled: false}
+  apply_patch: {disabled: false}
+  # Command execution
+  shell: {disabled: false}
+  # User interaction
+  ask_user: {disabled: true}
+filesystem:
+`
+	if !strings.Contains(string(content), wantToolGroups) {
+		t.Fatalf("init tools must be grouped by capability:\n%s", content)
+	}
 	var tools toolsprot.Config
 	if err := protocol.DecodeYAML(content, &tools); err != nil {
 		t.Fatal(err)
@@ -738,6 +753,44 @@ func TestInitWritesExplicitRuntimeDefaults(t *testing.T) {
 		tools.Filesystem.MaxEntries != toolsprot.DefaultMaxEntries || tools.Shell.Dir != "." || tools.Shell.Executable != "sh" ||
 		tools.Shell.TimeoutSeconds != toolsprot.DefaultTimeoutSeconds || tools.Shell.MaxOutputBytes != toolsprot.DefaultMaxOutputBytes {
 		t.Fatalf("init tools = %+v", tools)
+	}
+}
+
+func TestInitWithOptionsSelectsOnlyForNewToolConfig(t *testing.T) {
+	root := t.TempDir()
+	selectionCalls := 0
+	options := protocol.InitOptions{
+		SelectBuiltinTools: func([]protocol.BuiltinToolGroup) (map[string]toolsprot.ToolConfig, error) {
+			selectionCalls++
+			return map[string]toolsprot.ToolConfig{toolsprot.Shell: {Disabled: true}}, nil
+		},
+	}
+	if err := InitWithOptions(root, options); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, ".agents", toolsConfigName)
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config toolsprot.Config
+	if err := protocol.DecodeYAML(content, &config); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{toolsprot.ApplyPatch, toolsprot.ListDirectory, toolsprot.ReadFile, toolsprot.WriteFile}
+	if got := config.EnabledNames(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("enabled tools = %v, want %v", got, want)
+	}
+	custom := []byte("builtinTools: {}\n")
+	writeFile(t, path, custom)
+	if err := InitWithOptions(root, options); err != nil {
+		t.Fatal(err)
+	}
+	if selectionCalls != 1 {
+		t.Fatalf("tool selection ran %d times, want once", selectionCalls)
+	}
+	if content, err := os.ReadFile(path); err != nil || !bytes.Equal(content, custom) {
+		t.Fatalf("existing tools config = %q, err = %v", content, err)
 	}
 }
 

@@ -34,6 +34,8 @@ agent-engine chat
 
 `init` 在已有目录创建字段完整的工作区与工具 YAML 模板，以及 MCP JSON 模板，并保留原有文件。想按项目生成配置，在 `chat` 前运行 `agent-engine configure`。它会用已配置的模型分析选定的项目资料，预览配置差异和待补充信息，经确认后写入。已有 MCP 服务器配置会保留。将 `.agents/state/` 加入项目的版本控制忽略规则。
 
+在交互终端新建 `.agents/tools.yaml` 时，`init` 会按类别列出内置工具，并预选 Workspace 默认启用项。输入工具编号切换，多项用空格分隔，空行回车保存。非交互初始化使用 Workspace 默认值。
+
 ## 命令与快捷键
 
 | 命令 | 用途 |
@@ -128,7 +130,7 @@ go test -race ./cli/... ./workspace/... ./ai-tools/...
 sh cli/scripts/install_test.sh
 ```
 
-嵌入 CLI 时，调用 `cli.Run(ctx, args, cliprot.Options{Input: input, Output: output, Signals: signals})`，其中 `cliprot` 是 `cli/protocol`。输入和输出必填，信号通道由调用方注册。`chat` 和 `configure` 接管并关闭输入，输出始终由调用方管理。需要直接管理会话时使用 Workspace Go API。 [Workspace Go API](../workspace/README_cn.md#go-api-与验证) · [全工作区测试](../README_cn.md#开发与发布)
+嵌入 CLI 时，调用 `cli.Run(ctx, args, cliprot.Options{Input: input, Output: output, Signals: signals})`，其中 `cliprot` 是 `cli/protocol`。输入和输出必填，信号通道由调用方注册。`chat`、`configure` 以及显示工具选择提示的 `init` 会接管并关闭输入。输出由调用方管理。需要直接管理会话时使用 Workspace Go API。 [Workspace Go API](../workspace/README_cn.md#go-api-与验证) · [全工作区测试](../README_cn.md#开发与发布)
 
 ## 发布流程
 

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
 	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
+	cliprot "github.com/SmilingXinyi/agent-engine/cli/protocol"
 	"github.com/SmilingXinyi/agent-engine/workspace"
 	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 	"github.com/charmbracelet/x/term"
@@ -121,6 +123,64 @@ func typeKeys(t *testing.T, master *os.File, text string) {
 	t.Helper()
 	if _, err := io.WriteString(master, text); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestInteractiveInitSelectsBuiltinTools(t *testing.T) {
+	root := t.TempDir()
+	master, slave, transcript := terminalPair(t)
+	result := make(chan inputLine, 1)
+	go func() {
+		result <- inputLine{err: Run(t.Context(), []string{"init", root}, cliprot.Options{Input: slave, Output: slave})}
+	}()
+	transcript.wait(t, "File operations")
+	transcript.wait(t, "Command execution")
+	transcript.wait(t, "5. [x] shell")
+	transcript.wait(t, "User interaction")
+	transcript.wait(t, "6. [ ] ask_user")
+	position := transcript.waitAfter(t, 0, "Toggle tools:")
+	typeKeys(t, master, "1 99\r")
+	position = transcript.waitAfter(t, position, "Enter tool numbers from 1 to 6")
+	position = transcript.waitAfter(t, position, "Toggle tools:")
+	typeKeys(t, master, "5 6\r")
+	position = transcript.waitAfter(t, position, "5. [ ] shell")
+	position = transcript.waitAfter(t, position, "6. [x] ask_user")
+	transcript.waitAfter(t, position, "Toggle tools:")
+	typeKeys(t, master, "\r")
+	if line := readResult(t, result); line.err != nil {
+		t.Fatal(line.err)
+	}
+	transcript.wait(t, "Workspace initialized.")
+	content, err := os.ReadFile(filepath.Join(root, ".agents", "tools.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config toolsprot.Config
+	if err := protocol.DecodeYAML(content, &config); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{toolsprot.ApplyPatch, toolsprot.AskUser, toolsprot.ListDirectory, toolsprot.ReadFile, toolsprot.WriteFile}
+	if got := config.EnabledNames(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("enabled tools = %v, want %v", got, want)
+	}
+}
+
+func TestInteractiveInitCancellationWritesNoConfig(t *testing.T) {
+	root := t.TempDir()
+	master, slave, transcript := terminalPair(t)
+	result := make(chan inputLine, 1)
+	go func() {
+		result <- inputLine{err: Run(t.Context(), []string{"init", root}, cliprot.Options{Input: slave, Output: slave})}
+	}()
+	transcript.wait(t, "Toggle tools:")
+	typeKeys(t, master, "\x03")
+	if line := readResult(t, result); line.err == nil || !strings.Contains(line.err.Error(), "initialization canceled") {
+		t.Fatalf("expected cancellation, got %v", line.err)
+	}
+	for _, name := range []string{"workspace.yaml", "tools.yaml", "mcp.json", "prompt.md"} {
+		if _, err := os.Stat(filepath.Join(root, ".agents", name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("unexpected %s after cancellation: %v", name, err)
+		}
 	}
 }
 
