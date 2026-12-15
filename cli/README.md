@@ -100,7 +100,8 @@ apiType: chat_completions
 ```
 
 - Fields are optional. `model` falls back to `AGENT_MODEL` then `AGENT_LLM_MODEL`, and `baseURL` falls back to `AGENT_LLM_BASE_URL`. `apiType` defaults to `chat_completions` and also accepts `responses_api`.
-- Use `apiKeyEnv` to name the credential variable. When omitted, the CLI checks `AGENT_LLM_TOKEN` then `AGENT_LLM_API_KEY`. Load any `.env` file before starting the CLI.
+- Use `apiKeyEnv` to name the credential variable. When omitted, the CLI checks `AGENT_LLM_TOKEN` then `AGENT_LLM_API_KEY`.
+- At startup the CLI loads `.env` from the shell's current directory, even when a workspace directory is supplied. Existing environment variables take precedence. A missing file is allowed. An unreadable file or invalid syntax stops startup.
 - `modelMaxRetries` sets the number of additional attempts for transient model failures. Set it to `0` to disable retries. Use `reasoningEffort` for reasoning effort and `providerOptions` for provider-specific settings.
 - The CLI inherits Workspace defaults, including context compression and a limit of 200 model calls per turn. Set `turnTimeoutSeconds` for a per-turn execution time limit or `disableCompression: true` to turn compression off. [Workspace defaults](../workspace/README.md#project-configuration)
 

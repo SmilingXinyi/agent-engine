@@ -100,7 +100,8 @@ apiType: chat_completions
 ```
 
 - 字段可省略。`model` 依次回退到 `AGENT_MODEL` 和 `AGENT_LLM_MODEL`，`baseURL` 回退到 `AGENT_LLM_BASE_URL`。`apiType` 可设为默认的 `chat_completions` 或 `responses_api`。
-- 凭据可通过 `apiKeyEnv` 指定环境变量名。省略该字段时依次读取 `AGENT_LLM_TOKEN` 和 `AGENT_LLM_API_KEY`。如使用 `.env`，请先在进程外加载。
+- 凭据可通过 `apiKeyEnv` 指定环境变量名。省略该字段时依次读取 `AGENT_LLM_TOKEN` 和 `AGENT_LLM_API_KEY`。
+- CLI 启动时从 Shell 的当前目录加载 `.env`，传入工作区目录参数时也一样。已有环境变量优先。`.env` 缺失时照常启动，文件无法读取或语法错误时会报错退出。
 - `modelMaxRetries` 是暂时性模型请求失败后的追加尝试次数，设为 `0` 关闭重试。推理强度和供应商原生参数分别用 `reasoningEffort` 与 `providerOptions`。
 - CLI 继承 Workspace 的运行默认值，单轮最多 200 次模型调用，默认不设单轮执行时限。可用 `turnTimeoutSeconds` 设置时限，或用 `disableCompression: true` 关闭默认启用的上下文压缩。 [Workspace 默认值](../workspace/README_cn.md#目录与配置)
 
