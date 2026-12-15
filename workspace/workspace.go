@@ -98,7 +98,7 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	tools, mcpConfig, instructions, err := loadResources(root, string(projectInstructions), options.AskUser)
+	tools, mcpConfig, instructions, err := loadResources(root, string(projectInstructions), options.AskUser, options.BuiltinSkills...)
 	if err != nil {
 		return nil, err
 	}

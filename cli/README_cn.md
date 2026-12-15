@@ -36,6 +36,16 @@ agent-engine chat
 
 在交互终端新建 `.agents/tools.yaml` 时，`init` 会按类别列出内置工具，并预选 Workspace 默认启用项。输入工具编号切换，多项用空格分隔，空行回车保存。非交互初始化使用 Workspace 默认值。
 
+## 在对话中配置当前项目
+
+`chat` 内置 [agent-engine-config](./skills/agent-engine-config/SKILL.md)，已有项目无需重新初始化。可以直接提出需求，例如
+
+- “把这个项目默认改成双循环，每轮最多 80 步。”
+- “把项目里的 `docs/skills/review` 安装为当前工作区的 Skill。”
+- “把 `https://docs.example.org/mcp` 添加为名叫 docs 的 MCP，保留已有服务。”（请换成可信的实际地址。）
+
+模型按需读取指南，使用当前启用的工具并遵循会话审批设置。请勿在对话中粘贴密钥。输入 `/exit` 后在同一项目运行 `agent-engine chat` 加载更改。`/reset` 只清空上下文。重开时会自动启动或连接已启用的 MCP 服务，连接失败可能导致工作区无法打开。
+
 ## 命令与快捷键
 
 | 命令 | 用途 |

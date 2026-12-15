@@ -41,7 +41,7 @@ Workspace trims long tool results by default. It can summarize older history whe
 
 An explicit `compression` object replaces the Workspace preset. Set `disableCompression: true` to disable summarization and tool-result trimming. Workspace then sends the recent history up to `maxHistoryRounds`. Existing explicit limits still apply. Remove them to inherit the new defaults. [Compression configuration](../compression/README_cn.md)
 
-System context includes, in order, the workspace description, the verbatim contents of `.agents/prompt.md`, root `AGENTS.md` and skill metadata. Skill bodies are fetched through `get_skill`. Nothing is inherited from other projects. Configuration, prompt, project instructions and skills are fixed snapshots until reopening. Missing MCP/skills are empty; malformed files fail startup. Workspace and tools configuration files are required.
+System context includes, in order, the workspace description, the verbatim contents of `.agents/prompt.md`, root `AGENTS.md` and skill metadata. Skill bodies are fetched through `get_skill`. Hosts can supply additional skills in `OpenOptions.BuiltinSkills`. Names must be unique across both sources. The CLI supplies `agent-engine-config`. Nothing is inherited from other projects. Configuration, prompt, project instructions and skills are fixed snapshots until reopening. Missing MCP or local skills are treated as empty. Malformed files fail startup. Workspace and tools configuration files are required.
 
 `prompt.md` is optional: missing or empty files add no custom prompt; other read errors fail startup. Initialization creates an empty file without overwriting existing contents. Move any legacy `systemPrompt` value into `.agents/prompt.md` during migration.
 

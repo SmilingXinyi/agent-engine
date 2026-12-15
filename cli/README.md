@@ -36,6 +36,16 @@ agent-engine chat
 
 When creating `.agents/tools.yaml` in an interactive terminal, `init` lists the built-in tools by category with the Workspace defaults selected. Enter tool numbers separated by spaces to toggle them, then press Enter on an empty line to save. Non-interactive initialization uses the Workspace defaults.
 
+## Configure the project in chat
+
+`chat` includes [agent-engine-config](./skills/agent-engine-config/SKILL.md) even in existing projects. Try asking
+
+- “Make dual loop the default for this project and limit each turn to 80 steps.”
+- “Install the skill from `docs/skills/review` in this workspace.”
+- “Add `https://docs.example.org/mcp` as the docs MCP server and keep the other servers.” Replace the example URL with a trusted endpoint.
+
+The model reads the guide on demand and uses the session's enabled tools and approval policy. Keep secrets out of chat. Enter `/exit` and run `agent-engine chat` in the same project to load changes. `/reset` only clears context. Reopening automatically starts or connects to enabled MCP servers, and a failed connection can prevent startup.
+
 ## Commands and shortcuts
 
 | Command | Purpose |

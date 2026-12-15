@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	agentskill "github.com/SmilingXinyi/agent-engine/agent-skill"
+	skillprot "github.com/SmilingXinyi/agent-engine/agent-skill/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
 	aitools "github.com/SmilingXinyi/agent-engine/ai-tools"
 	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
@@ -211,7 +212,7 @@ func lockWorkspace(root string) (*os.File, error) {
 	return lock, nil
 }
 
-func loadResources(root, instructions string, askUser toolsprot.AskUserFunc) ([]loopprot.Tool, mcpprot.Config, string, error) {
+func loadResources(root, instructions string, askUser toolsprot.AskUserFunc, builtinSkills ...skillprot.Skill) ([]loopprot.Tool, mcpprot.Config, string, error) {
 	agents := filepath.Join(root, ".agents")
 	content, err := protocol.ReadYAMLConfig(filepath.Join(agents, toolsConfigName))
 	if err != nil {
@@ -234,6 +235,7 @@ func loadResources(root, instructions string, askUser toolsprot.AskUserFunc) ([]
 	if err != nil {
 		return nil, mcpConfig, "", err
 	}
+	skills = append(skills, builtinSkills...)
 	if len(skills) > 0 {
 		tool, err := agentskill.NewTool(skills)
 		if err != nil {
