@@ -144,7 +144,7 @@ func TestWorkspaceCompactsModelContextAndKeepsFullJournal(t *testing.T) {
 			return calls(aiprot.ToolCall{ID: "read-fixture", Name: "read_file", Arguments: json.RawMessage(`{"path":"fixture.txt"}`)}), nil
 		}
 		result := request.Messages[len(request.Messages)-1].Parts[0].ToolResult
-		if result == nil || result.ToolCallID != "read-fixture" || !strings.Contains(result.Text(), "[Tool result compacted]") {
+		if result == nil || result.ToolCallID != "read-fixture" || !strings.Contains(result.Text(), payload) {
 			t.Fatalf("model received the wrong tool result: %+v", result)
 		}
 		return answer("finished"), nil
@@ -171,6 +171,72 @@ func TestWorkspaceCompactsModelContextAndKeepsFullJournal(t *testing.T) {
 	if len(history) != 8 || history[0].Text() != "first goal" || history[2].Text() != "second goal" ||
 		len(history[6].ToolResults()[0].Text()) < len(payload) || history[7].Text() != "finished" {
 		t.Fatalf("journal did not preserve the original messages: %+v", history)
+	}
+}
+
+func TestWorkspaceConfirmsOversizedSkillSummaryAndReusesItAfterReopen(t *testing.T) {
+	root := newProject(t)
+	writeJSON(t, filepath.Join(root, ".agents/workspace.yaml"), protocol.Config{
+		Model: "test-model", Compression: &compressionprot.Config{ContextWindow: 2048, ToolResultTokens: 96},
+	})
+	body := "Keep the release identifier verbatim.\n" + strings.Repeat("Repeated instruction details.\n", 420)
+	skillDir := filepath.Join(root, ".agents/skills/release")
+	if err := os.MkdirAll(skillDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(skillDir, "SKILL.md"), []byte("---\nname: release\ndescription: Release instructions\n---\n"+body))
+
+	questions, summaryCalls, modelCalls := 0, 0, 0
+	const summary = "Keep the release identifier verbatim."
+	provider := fakeProvider(func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+		if request.Metadata[compressionprot.MetadataPurpose] == compressionprot.PurposeToolResultSummary {
+			summaryCalls++
+			if questions != 1 || !strings.Contains(request.Messages[1].Text(), summary) {
+				t.Fatalf("summary ran before approval or received the wrong data: %+v", request)
+			}
+			response := answer(summary)
+			response.Usage.TotalTokens = 20
+			return response, nil
+		}
+		modelCalls++
+		if modelCalls == 1 {
+			return calls(aiprot.ToolCall{ID: "load-release", Name: "get_skill", Arguments: json.RawMessage(`{"name":"release"}`)}), nil
+		}
+		for _, message := range request.Messages {
+			for _, result := range message.ToolResults() {
+				if result.ToolCallID == "load-release" && result.Text() == compressionprot.ToolResultSummaryMarker+"\n"+summary {
+					return answer("finished"), nil
+				}
+			}
+		}
+		t.Fatal("model request did not use the approved tool-result summary")
+		return aiprot.ModelResponse{}, nil
+	})
+	instance := openTest(t, root, protocol.OpenOptions{
+		Provider: provider,
+		AskUser: func(_ context.Context, question toolsprot.UserQuestion) (string, error) {
+			questions++
+			if !strings.Contains(question.Question, "get_skill") || !strings.Contains(question.Question, "one extra model call") ||
+				!strings.Contains(question.Question, "excerpt") || summaryCalls != 0 || !reflect.DeepEqual(question.Choices, []string{"Yes", "No"}) {
+				t.Fatalf("unexpected question: %+v", question)
+			}
+			return "Yes", nil
+		},
+	})
+	result, err := instance.Execute(t.Context(), "use the release skill")
+	if err != nil || questions != 1 || summaryCalls != 1 || modelCalls != 2 || result.Usage.TotalTokens != 20 {
+		t.Fatalf("run failed: questions=%d summaries=%d model calls=%d usage=%+v error=%v", questions, summaryCalls, modelCalls, result.Usage, err)
+	}
+	history := instance.History()
+	if len(history) != 4 || !strings.Contains(history[2].ToolResults()[0].Text(), body) {
+		t.Fatalf("original result or conversation history was changed")
+	}
+	if err := instance.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened := openTest(t, root, protocol.OpenOptions{Provider: provider})
+	if _, err := reopened.Execute(t.Context(), "continue the release"); err != nil || summaryCalls != 1 || modelCalls != 3 {
+		t.Fatalf("reopen did not reuse the approved summary: summaries=%d model calls=%d error=%v", summaryCalls, modelCalls, err)
 	}
 }
 
@@ -704,7 +770,7 @@ func TestMCPConfigUsesOnlyJSON(t *testing.T) {
 	}
 }
 
-func TestInitWritesExplicitRuntimeDefaults(t *testing.T) {
+func TestInitWritesRuntimeDefaults(t *testing.T) {
 	for _, name := range []string{"AGENT_MODEL", "AGENT_LLM_MODEL", "AGENT_LLM_BASE_URL"} {
 		t.Setenv(name, "")
 	}
@@ -717,9 +783,8 @@ func TestInitWritesExplicitRuntimeDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := (protocol.Config{}).WithDefaults()
-	compression := want.Compression.WithDefaults()
-	compression.SummaryProviderOptions = map[string]any{}
-	want.Compression = &compression
+	want.Compression = nil
+	want.APIType = ""
 	want.ProviderOptions = map[string]any{}
 	if !reflect.DeepEqual(config, want) {
 		t.Fatalf("init config = %+v, compression = %+v, want %+v and %+v", config, config.Compression, want, want.Compression)
@@ -753,6 +818,69 @@ filesystem:
 		tools.Filesystem.MaxEntries != toolsprot.DefaultMaxEntries || tools.Shell.Dir != "." || tools.Shell.Executable != "sh" ||
 		tools.Shell.TimeoutSeconds != toolsprot.DefaultTimeoutSeconds || tools.Shell.MaxOutputBytes != toolsprot.DefaultMaxOutputBytes {
 		t.Fatalf("init tools = %+v", tools)
+	}
+}
+
+func TestDeepSeekModelPresetsApplyToWorkspaceRequests(t *testing.T) {
+	for _, name := range []string{"AGENT_MODEL", "AGENT_LLM_MODEL", "AGENT_LLM_BASE_URL"} {
+		t.Setenv(name, "")
+	}
+	for _, model := range []string{"deepseek-flash", "deepseek-v4-pro"} {
+		t.Run(model, func(t *testing.T) {
+			root := newProject(t)
+			path := filepath.Join(root, ".agents", workspaceConfigName)
+			writeFile(t, path, []byte("model: "+model+"\n"))
+			instance := openTest(t, root, protocol.OpenOptions{Provider: fakeProvider(func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+				if request.Model != model || request.MaxOutputTokens != nil {
+					t.Fatalf("unexpected request: model=%q output budget=%v", request.Model, request.MaxOutputTokens)
+				}
+				return answer("ok"), nil
+			})})
+			config := instance.config
+			if config.BaseURL != "https://api.deepseek.com" || config.APIType != "chat_completions" ||
+				config.Compression == nil || config.Compression.ContextWindow != 1000000 {
+				t.Fatalf("preset was not applied: %+v / %+v", config, config.Compression)
+			}
+			if _, err := instance.Execute(t.Context(), "verify preset selection"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestModelPresetPreservesOverridesAndValidatesOutputBudget(t *testing.T) {
+	t.Setenv("AGENT_LLM_MODEL", "deepseek-v4-pro")
+	t.Setenv("AGENT_MODEL", "")
+	t.Setenv("AGENT_LLM_BASE_URL", "https://api.deepseek.com/v1")
+	root := newProject(t)
+	path := filepath.Join(root, ".agents", workspaceConfigName)
+	writeFile(t, path, []byte("compression: {contextWindow: 50000}\nmaxOutputTokens: 1200\n"))
+	instance := openTest(t, root, protocol.OpenOptions{Provider: fakeProvider(func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+		if request.MaxOutputTokens == nil || *request.MaxOutputTokens != 1200 {
+			t.Fatalf("explicit output budget was lost: %+v", request)
+		}
+		return answer("ok"), nil
+	})})
+	if instance.config.Compression.ContextWindow != 50000 || instance.config.BaseURL != "https://api.deepseek.com/v1" {
+		t.Fatalf("configuration overrides were lost: %+v", instance.config)
+	}
+	if _, err := instance.Execute(t.Context(), "verify output cap"); err != nil {
+		t.Fatal(err)
+	}
+	if err := instance.Close(); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, []byte("maxOutputTokens: 384001\n"))
+	if _, err := Open(t.Context(), root, protocol.OpenOptions{}); err == nil || !strings.Contains(err.Error(), "at most 384000") {
+		t.Fatalf("expected the preset maximum to reject an excessive output budget, got %v", err)
+	}
+	writeFile(t, path, []byte("baseURL: https://proxy.example/v1\nmaxOutputTokens: 384001\n"))
+	proxy := openTest(t, root, protocol.OpenOptions{})
+	if proxy.config.BaseURL != "https://proxy.example/v1" || proxy.config.Compression.ContextWindow != 32768 {
+		t.Fatalf("official preset was applied to a different service: %+v", proxy.config)
+	}
+	if models := proxy.AvailableModels(); !reflect.DeepEqual(models, []string{"deepseek-v4-pro"}) {
+		t.Fatalf("offered official models on a different service: %v", models)
 	}
 }
 

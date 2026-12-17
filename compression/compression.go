@@ -23,8 +23,9 @@ func New(config protocol.Config, generate protocol.GenerateFunc) (*Compressor, e
 	return &Compressor{config: config.WithDefaults(), generate: generate}, nil
 }
 
-// Compact trims long tool outputs, then summarizes older rounds when a trigger
-// is reached. Result messages may share read-only data with the input.
+// Compact can summarize older rounds and, if the result still exceeds its
+// context budget, request confirmation to summarize individual tool results.
+// Result messages may share read-only data with the input.
 func (compressor *Compressor) Compact(ctx context.Context, request protocol.Request) (protocol.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return protocol.Result{}, err
@@ -32,16 +33,20 @@ func (compressor *Compressor) Compact(ctx context.Context, request protocol.Requ
 	if request.MaxHistoryRounds < 0 {
 		return protocol.Result{}, errors.New("compression history round limit must be nonnegative")
 	}
+	if request.ReservedTokens < 0 {
+		return protocol.Result{}, errors.New("compression reserved tokens must be nonnegative")
+	}
+	before := compressor.Measure(request.Messages)
+	report, err := compressor.compactHistory(ctx, request, protocol.Result{Messages: request.Messages, Before: before, After: before})
+	if err != nil {
+		return report, err
+	}
+	return compressor.compactToolOverflow(ctx, request, report)
+}
+
+func (compressor *Compressor) compactHistory(ctx context.Context, request protocol.Request, report protocol.Result) (protocol.Result, error) {
 	config := compressor.config
-	messages, archives := trimTools(request.Messages, config.ToolResultTokens)
-	report := protocol.Result{
-		Messages: messages, TrimmedToolResults: len(archives), ToolArchives: archives,
-		Before: compressor.Measure(request.Messages),
-	}
-	report.After = report.Before
-	if len(archives) > 0 {
-		report.After = compressor.Measure(messages)
-	}
+	messages := report.Messages
 	starts, lastUser := roundStarts(messages)
 	minKeep, maxKeep := *config.KeepRecentRounds, config.MaxRecentRounds
 	if request.ProtectActiveTurn {
@@ -65,10 +70,7 @@ func (compressor *Compressor) Compact(ctx context.Context, request protocol.Requ
 	if transcript == "" {
 		return report, nil
 	}
-	model := config.SummaryModel
-	if model == "" {
-		model = request.Model
-	}
+	model := compressor.summaryModel(request.Model)
 	maxKeep = min(maxKeep, len(starts)-1)
 	if overRounds {
 		maxKeep = min(maxKeep, max(minKeep, request.MaxHistoryRounds))
@@ -96,6 +98,13 @@ func (compressor *Compressor) Compact(ctx context.Context, request protocol.Requ
 		}
 		keep--
 	}
+}
+
+func (compressor *Compressor) summaryModel(model string) string {
+	if compressor.config.SummaryModel != "" {
+		return compressor.config.SummaryModel
+	}
+	return model
 }
 
 func recentCutoff(messages []aiprot.Message, starts []int, keep int) int {

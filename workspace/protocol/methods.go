@@ -105,6 +105,9 @@ func (config Config) Validate() error {
 	if config.ModelMaxRetries != nil && *config.ModelMaxRetries < 0 {
 		return fmt.Errorf("modelMaxRetries must be nonnegative")
 	}
+	if config.MaxOutputTokens != nil && *config.MaxOutputTokens <= 0 {
+		return fmt.Errorf("maxOutputTokens must be positive")
+	}
 	if config.ReasoningEffort != "" && strings.TrimSpace(config.ReasoningEffort) == "" {
 		return fmt.Errorf("reasoningEffort must not be blank")
 	}
@@ -149,6 +152,10 @@ func (config Config) WithDefaults() Config {
 	if config.ModelMaxRetries == nil {
 		retries := 2
 		config.ModelMaxRetries = &retries
+	}
+	if config.MaxOutputTokens != nil {
+		limit := *config.MaxOutputTokens
+		config.MaxOutputTokens = &limit
 	}
 	if config.MaxSteps == 0 {
 		config.MaxSteps = 200

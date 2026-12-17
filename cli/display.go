@@ -73,7 +73,7 @@ func (display *runDisplay) attach(options *protocol.OpenOptions) {
 		// Guardian time is already included in the enclosing tool duration.
 		display.modelTime += info.Duration
 		display.modelDiagnostic = modelFailure(info)
-		if info.Request.Metadata[compressionprot.MetadataPurpose] == compressionprot.PurposeSummary {
+		if info.Request.Metadata[compressionprot.MetadataPurpose] != "" {
 			return nil
 		}
 		display.contextTokens = compression.MeasureRequest(info.Request)

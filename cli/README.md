@@ -63,12 +63,15 @@ Commands default to the current directory. Place options before the directory ar
 | `/help` | Show commands and shortcuts |
 | `/history` | Show full message JSON since the last reset |
 | `/reset` | Confirm a fresh context and retain the audit log |
+| `/model [model-id]` | Select the chat model for subsequent turns |
 | `/loop [single\|dual]` | Show or change the mode for subsequent turns |
 | `/queue`, `/queue resume` | Show the queue or resume a paused queue |
 | `/steer retry` | Resend one unapplied steering message |
 | `/exit` | Close the session and release MCP connections and the workspace lock |
 
 Single loop is the default. Set `loopMode: dual` in `.agents/workspace.yaml` or enter `/loop dual` during a session. While a dual-mode turn runs in an interactive terminal, Enter steers it and Tab queues a new turn. Steering reaches the next model request in the same turn after the current request and tool batch finish. Queued turns run in submission order after normal completion.
+
+`/model` lists the configured model and compatible presets on the current service. Enter a number or model ID to select it, or press Enter to keep the current model. `/model deepseek-v4-pro` selects that model directly when available. The selection applies from the next turn, retains the conversation, and lasts until the CLI exits. During an active dual turn, the picker opens once the turn ends.
 
 Cancellation, timeout, errors, and the step limit pause the queue. `/steer retry` sends the oldest unapplied message as a new turn when idle or steers an active dual-mode turn. Approval and `ask_user` prompts preserve the current draft. Queued prompts, unapplied steering, and session mode overrides expire when the CLI exits.
 

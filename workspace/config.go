@@ -25,9 +25,10 @@ const (
 
 var configTemplates = []struct{ name, content string }{
 	{workspaceConfigName, `model: "" # Required here or via AGENT_MODEL / AGENT_LLM_MODEL.
-baseURL: "" # Required here or via AGENT_LLM_BASE_URL for the built-in provider.
-apiType: chat_completions # chat_completions or responses_api
+baseURL: "" # From AGENT_LLM_BASE_URL or a built-in model preset when empty.
+apiType: "" # chat_completions (default) or responses_api
 apiKeyEnv: "" # Falls back to AGENT_LLM_TOKEN, then AGENT_LLM_API_KEY.
+maxOutputTokens: null # Optional output budget for each model request.
 reasoningEffort: "" # Use the provider's default reasoning settings.
 providerOptions: {}
 loopMode: single # single or dual
@@ -36,14 +37,7 @@ maxSteps: 200
 maxHistoryRounds: 64
 turnTimeoutSeconds: 0 # No workspace-imposed turn deadline.
 disableCompression: false
-compression:
-  contextWindow: 32768 # Estimated tokens.
-  triggerPercent: 75
-  toolResultTokens: 1024
-  keepRecentRounds: 4
-  maxRecentRounds: 8
-  summaryModel: "" # Use the conversation model.
-  summaryProviderOptions: {}
+compression: null # Use the model preset's context window or the 32768-token workspace default.
 `},
 	{toolsConfigName, toolsConfigTemplate(nil)},
 	{mcpConfigName, `{
