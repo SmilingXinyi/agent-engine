@@ -96,6 +96,9 @@ type RunOptions struct {
 	// it bounds the rounds sent to the model. Zero uses DefaultMaxHistoryRounds.
 	MaxHistoryRounds int
 	Compression      *compressionprot.Config
+	// ConfirmToolResultCompression asks for approval before sending a tool
+	// result to a separate summary request. Nil grants no approval.
+	ConfirmToolResultCompression compressionprot.ConfirmToolResultCompressionFunc
 	// Steering accepts additional user input for this run. Use one handle per run.
 	Steering *Steering
 	// ConfirmTool runs synchronously before each known tool executes. Nil allows

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -18,6 +20,9 @@ import (
 
 type chatTurns struct {
 	mode      protocol.LoopMode
+	model     string
+	models    []string
+	pickModel bool
 	queue     []string
 	unapplied []string
 	paused    bool
@@ -56,6 +61,60 @@ func (turns *chatTurns) loopCommand(prompt string) bool {
 	}
 	fmt.Fprintf(turns.output, "[loop] next turn: %s\n", turns.mode)
 	return true
+}
+
+func (turns *chatTurns) modelCommand(command string) bool {
+	if strings.ContainsAny(command, "\r\n") {
+		return false
+	}
+	fields := strings.Fields(command)
+	if len(fields) == 0 || fields[0] != "/model" {
+		return false
+	}
+	if len(fields) == 1 {
+		turns.pickModel = true
+	} else if len(fields) != 2 || !turns.selectModel(fields[1]) {
+		fmt.Fprintln(turns.output, "[model] choose an available model with /model")
+	}
+	return true
+}
+
+func (turns *chatTurns) selectModel(model string) bool {
+	if !slices.Contains(turns.models, model) {
+		return false
+	}
+	turns.model = model
+	turns.pickModel = false
+	fmt.Fprintf(turns.output, "[model] next turn: %s\n", terminalText(model, 120, false))
+	return true
+}
+
+func (turns *chatTurns) chooseModel(ctx context.Context, prompts *chatInput, signals <-chan os.Signal) error {
+	fmt.Fprintln(turns.output, "Models on the current service:")
+	for index, model := range turns.models {
+		current := ""
+		if model == turns.model {
+			current = " (current)"
+		}
+		fmt.Fprintf(turns.output, "  %d. %s%s\n", index+1, terminalText(model, 120, false), current)
+	}
+	for {
+		answer, err := readIdle(ctx, prompts, signals, "Model (number or ID, Enter to keep current): ", false)
+		if err != nil {
+			return err
+		}
+		answer = strings.TrimSpace(answer)
+		if answer == "" {
+			return nil
+		}
+		if number, err := strconv.Atoi(answer); err == nil && number >= 1 && number <= len(turns.models) {
+			answer = turns.models[number-1]
+		}
+		if turns.selectModel(answer) {
+			return nil
+		}
+		fmt.Fprintln(turns.output, "Enter a model number or ID from the list.")
+	}
 }
 
 func (turns *chatTurns) showQueue() {
@@ -114,7 +173,7 @@ func (completion turnCompletion) completedNormally() bool {
 func (turns *chatTurns) run(ctx context.Context, instance *workspace.Workspace, prompts *chatInput, interactions terminalInteractions, signals <-chan os.Signal, text string) turnCompletion {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	options := protocol.TurnOptions{Mode: turns.mode}
+	options := protocol.TurnOptions{Mode: turns.mode, Model: turns.model}
 	if options.Mode == protocol.LoopDual && prompts.editor != nil {
 		options.Steering = new(loopprot.Steering)
 	}
@@ -209,6 +268,12 @@ func (turns *chatTurns) run(ctx context.Context, instance *workspace.Workspace, 
 func (turns *chatTurns) activeInput(steering *loopprot.Steering, line inputLine, late *[]string, exit func()) {
 	prompt := strings.TrimSpace(line.text)
 	if prompt == "" {
+		return
+	}
+	if turns.modelCommand(prompt) {
+		if prompt == "/model" {
+			fmt.Fprintln(turns.output, "[model] selection opens after this turn.")
+		}
 		return
 	}
 	if line.queued {

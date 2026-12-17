@@ -31,15 +31,17 @@ apiKeyEnv: PROJECT_API_KEY
 
 Model fallback is `AGENT_MODEL`, then `AGENT_LLM_MODEL`. The base URL falls back to `AGENT_LLM_BASE_URL`. API type defaults to `chat_completions` and also accepts `responses_api`. When `apiKeyEnv` is omitted, Workspace checks `AGENT_LLM_TOKEN` then `AGENT_LLM_API_KEY`. Authentication is optional. Load any `.env` file before opening the workspace.
 
+Select `deepseek-flash` or `deepseek-v4-pro` through `model` to use the built-in DeepSeek preset. The preset fills an unset endpoint with `https://api.deepseek.com` and supplies a 1,000,000-token context window when `compression` is unset or null. Set `maxOutputTokens` to request a particular output budget. The DeepSeek preset validates explicit values up to 384,000 tokens and leaves the request unset when the field is omitted. Models served by a custom endpoint use its workspace configuration. [Built-in model presets](./model-presets.yaml)
+
 Set `modelMaxRetries` to the number of additional attempts for a transient model request failure. The default is two, and zero disables retries. Set `reasoningEffort` for providers that accept reasoning effort or use `providerOptions` for provider-specific fields.
 
 `loopMode` defaults to `single`. Choose `dual` to support steering within a turn. The CLI owns its session queue. [CLI commands](../cli/README.md#commands-and-shortcuts)
 
 Each turn defaults to at most 200 model calls. Override this with `maxSteps`. Set a positive `turnTimeoutSeconds` for a per-turn execution time limit. Omit it or set it to zero to use any deadline supplied by the caller.
 
-Workspace trims long tool results by default. It can summarize older history when the estimated context reaches 75% of the 32,768-token budget, or when history exceeds `maxHistoryRounds` (64 assistant replies with their tool results by default). The default retains four to eight recent rounds and the current user request.
+Workspace can summarize older history when the estimated context reaches 75% of its context window (32,768 tokens by default for models without a preset), or when history exceeds `maxHistoryRounds` (64 assistant replies with their tool results by default). The default retains four to eight recent rounds and the current user request. Tool results are passed in full by default. If the remaining request exceeds the context window and a text result can be reduced, Workspace asks for approval before making a separate model call to summarize that result. Without approval it stops the turn and keeps the original result in the journal.
 
-An explicit `compression` object replaces the Workspace preset. Set `disableCompression: true` to disable summarization and tool-result trimming. Workspace then sends the recent history up to `maxHistoryRounds`. Existing explicit limits still apply. Remove them to inherit the new defaults. [Compression configuration](../compression/README_cn.md)
+An explicit `compression` object replaces the Workspace preset. Set `disableCompression: true` to disable history summarization and the tool-result overflow prompt. Workspace then sends the recent history up to `maxHistoryRounds`. [Compression configuration](../compression/README_cn.md)
 
 System context includes, in order, the workspace description, the verbatim contents of `.agents/prompt.md`, root `AGENTS.md` and skill metadata. Skill bodies are fetched through `get_skill`. Hosts can supply additional skills in `OpenOptions.BuiltinSkills`. Names must be unique across both sources. The CLI supplies `agent-engine-config`. Nothing is inherited from other projects. Configuration, prompt, project instructions and skills are fixed snapshots until reopening. Missing MCP or local skills are treated as empty. Malformed files fail startup. Workspace and tools configuration files are required.
 

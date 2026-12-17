@@ -33,13 +33,15 @@ apiKeyEnv: PROJECT_API_KEY
 
 - 未指定 `model` 时按 `AGENT_MODEL`、`AGENT_LLM_MODEL` 顺序取值；`baseURL` 回退至 `AGENT_LLM_BASE_URL`。
 - `apiType` 支持 `chat_completions`（默认）和 `responses_api`。
+- 将 `model` 设为 `deepseek-flash` 或 `deepseek-v4-pro` 即可选择 DeepSeek 预设。未设置服务地址时使用 `https://api.deepseek.com`。省略 `compression` 或设为 `null` 时，上下文预算为 1,000,000 token。可用 `maxOutputTokens` 显式设置每次请求的输出预算，预设上限为 384,000 token。自定义服务地址使用工作区的配置。[内置模型预设](./model-presets.yaml)
 - `apiKeyEnv` 是环境变量名称，不是密钥。未指定时依次读取 `AGENT_LLM_TOKEN`、`AGENT_LLM_API_KEY`，允许无密钥。指定名称后不回退其他密钥。
 - `modelMaxRetries` 控制暂时性模型请求失败后的追加尝试次数，默认 2 次，设为 0 关闭重试。
 - `reasoningEffort` 设置模型支持的推理强度，`providerOptions` 可传供应商原生字段。
 - `loopMode` 默认为 `single`。设为 `dual` 可为每轮接入同轮引导，CLI 负责管理待执行队列。 [CLI 对话命令](../cli/README_cn.md#命令与快捷键)
 - 单轮默认最多调用模型 200 次，可用 `maxSteps` 覆盖。`turnTimeoutSeconds` 是单轮执行时限，单位为秒。省略或设为 0 时，Workspace 只遵守调用方提供的截止时间。
-- 默认启用压缩。裁剪长工具结果后，估算的上下文达到 32,768 token 预算的 75%，或历史超过 `maxHistoryRounds`（默认 64 组模型回复及其工具结果）时，摘要器会处理可压缩的旧内容。默认保留最近 4–8 组原始记录和当前用户请求。
-- 显式设置 `compression` 会整体覆盖 Workspace 的压缩预设。用 `disableCompression: true` 关闭摘要和工具结果裁剪，此时仅保留 `maxHistoryRounds` 指定的近期记录。已有配置中的显式运行限额继续生效。删除这些字段即可继承新默认值。[压缩配置](../compression/README_cn.md)
+- 估算的上下文达到窗口预算的 75%，或历史超过 `maxHistoryRounds`（默认 64 组模型回复及其工具结果）时，Workspace 会摘要可压缩的旧内容。没有模型预设时，窗口默认 32,768 token。默认保留最近 4–8 组原始记录和当前用户请求。
+- 工具结果默认原样发送。处理旧历史后，如果下一次请求仍超出上下文窗口，并且有可压缩的工具文本，Workspace 会先询问用户，再额外调用模型来摘要该结果。用户拒绝或无法确认时终止本轮，完整结果保留在日志中。
+- 显式设置 `compression` 会整体覆盖 Workspace 的压缩预设。用 `disableCompression: true` 关闭历史摘要和工具结果超量确认，此时仅保留 `maxHistoryRounds` 指定的近期记录。[压缩配置](../compression/README_cn.md)
 - CLI 从进程环境读取凭据，也可由调用方自行加载。
 - 系统提示由基础 workspace 说明、`.agents/prompt.md` 原文、根目录 `AGENTS.md` 和 Skill 元数据目录组成。不向上或递归查找其他 `AGENTS.md`。Skill 正文通过 `get_skill` 按需读取。
 - 宿主可通过 `OpenOptions.BuiltinSkills` 提供内置 Skill，与项目 Skill 共用目录，名称重复会导致打开失败。CLI 通过该选项提供 `agent-engine-config`。

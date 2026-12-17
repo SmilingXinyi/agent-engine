@@ -10,11 +10,4 @@ maxSteps: 200
 maxHistoryRounds: 64
 turnTimeoutSeconds: 0 # 单轮无独立时限。
 disableCompression: false
-compression:
-  contextWindow: 32768 # 估计 token 数。
-  triggerPercent: 75
-  toolResultTokens: 1024
-  keepRecentRounds: 4
-  maxRecentRounds: 8
-  summaryModel: "" # 沿用对话模型。
-  summaryProviderOptions: {}
+compression: null # 使用模型预设或 Workspace 默认预算。

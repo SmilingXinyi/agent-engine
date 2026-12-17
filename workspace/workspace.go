@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -28,30 +29,32 @@ import (
 )
 
 type Workspace struct {
-	mu            sync.Mutex
-	root          string
-	config        protocol.Config
-	options       protocol.OpenOptions
-	system        string
-	tools         []loopprot.Tool
-	readOnly      map[string]bool
-	subagents     map[string]bool
-	agent         *agent.Agent
-	guardian      *ai.Client
-	riskFields    map[string]string
-	turnPrompts   []string
-	history       *history
-	lock          *os.File
-	runtime       *mcpruntime.Runtime
-	lifetime      context.Context
-	stopLifetime  context.CancelFunc
-	runCancel     context.CancelFunc
-	runDone       chan struct{}
-	checkpoint    *contextCheckpoint
-	checkpointErr error
-	closed        bool
-	closeOnce     sync.Once
-	closeErr      error
+	mu              sync.Mutex
+	root            string
+	config          protocol.Config
+	turnModels      map[string]modelPreset
+	usePresetWindow bool
+	options         protocol.OpenOptions
+	system          string
+	tools           []loopprot.Tool
+	readOnly        map[string]bool
+	subagents       map[string]bool
+	agent           *agent.Agent
+	guardian        *ai.Client
+	riskFields      map[string]string
+	turnPrompts     []string
+	history         *history
+	lock            *os.File
+	runtime         *mcpruntime.Runtime
+	lifetime        context.Context
+	stopLifetime    context.CancelFunc
+	runCancel       context.CancelFunc
+	runDone         chan struct{}
+	checkpoint      *contextCheckpoint
+	checkpointErr   error
+	closed          bool
+	closeOnce       sync.Once
+	closeErr        error
 }
 
 // Open loads a fixed configuration snapshot and explicitly starts its MCP
@@ -86,9 +89,21 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 	if err != nil {
 		return nil, err
 	}
-	config = config.WithDefaults()
+	usePresetWindow := config.Compression == nil
+	services, err := loadModelServicePresets()
+	if err != nil {
+		return nil, err
+	}
+	config, err = resolveModelConfigWithPresets(config, services)
+	if err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(config.Model) == "" {
 		return nil, fmt.Errorf("configure workspace model or AGENT_LLM_MODEL")
+	}
+	turnModels, err := turnModelPresets(config, services)
+	if err != nil {
+		return nil, err
 	}
 	provider, err := workspaceProvider(config, options.Provider)
 	if err != nil {
@@ -119,7 +134,10 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 		mcpConfig.ImageDirectory = filepath.Join(state, "mcp-media")
 	}
 	lifetime, stop := context.WithCancel(ctx)
-	workspace := &Workspace{root: root, config: config, options: options, tools: tools, lock: lock, lifetime: lifetime, stopLifetime: stop}
+	workspace := &Workspace{
+		root: root, config: config, turnModels: turnModels, usePresetWindow: usePresetWindow, options: options,
+		tools: tools, lock: lock, lifetime: lifetime, stopLifetime: stop,
+	}
 	lock = nil // Workspace now owns the lock.
 	if options.Approval == protocol.ApprovalAuto {
 		workspace.riskFields = make(map[string]string)
@@ -188,7 +206,7 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 		if info.Request.Metadata[protocol.GuardianMetadataKey] != "" {
 			purpose = "guardian"
 		}
-		hasMessage := purpose != "guardian" && info.Error == nil && len(info.Response.Message.Parts) > 0 && purpose != compressionprot.PurposeSummary
+		hasMessage := purpose == "" && info.Error == nil && len(info.Response.Message.Parts) > 0
 		hasUsage := info.Response.Usage != (aiprot.Usage{})
 		if !hasMessage && !hasUsage {
 			return nil
@@ -229,6 +247,22 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 // LoopMode returns the initial mode from the workspace configuration snapshot.
 func (workspace *Workspace) LoopMode() protocol.LoopMode { return workspace.config.LoopMode }
 
+// Model returns the configured model, which is the default for each turn.
+func (workspace *Workspace) Model() string { return workspace.config.Model }
+
+// AvailableModels lists the default and the compatible presets on its service.
+func (workspace *Workspace) AvailableModels() []string {
+	models := make([]string, 0, len(workspace.turnModels)+1)
+	models = append(models, workspace.config.Model)
+	for model := range workspace.turnModels {
+		if model != workspace.config.Model {
+			models = append(models, model)
+		}
+	}
+	slices.Sort(models)
+	return models
+}
+
 // Execute runs one user turn using the configured loop mode.
 func (workspace *Workspace) Execute(ctx context.Context, prompt string) (loopprot.Result, error) {
 	return workspace.ExecuteTurn(ctx, prompt, protocol.TurnOptions{})
@@ -251,6 +285,19 @@ func (workspace *Workspace) ExecuteTurn(ctx context.Context, prompt string, opti
 	}
 	if options.Mode == protocol.LoopDual && options.Steering == nil {
 		options.Steering = new(loopprot.Steering)
+	}
+	model, compressionConfig := workspace.config.Model, workspace.config.Compression
+	if options.Model != "" && options.Model != model {
+		preset, exists := workspace.turnModels[options.Model]
+		if !exists {
+			return result, fmt.Errorf("model %q is not available on the configured workspace service", options.Model)
+		}
+		model = options.Model
+		if compressionConfig != nil && workspace.usePresetWindow {
+			override := compressionConfig.Clone()
+			override.ContextWindow = preset.ContextWindow
+			compressionConfig = &override
+		}
 	}
 	workspace.mu.Lock()
 	if err := workspace.ready(); err != nil {
@@ -354,12 +401,17 @@ func (workspace *Workspace) ExecuteTurn(ctx context.Context, prompt string, opti
 		workspace.turnPrompts = append(workspace.turnPrompts, info.Message.Text())
 		return workspace.history.append(protocol.UserMessage, info.RunID, protocol.EventData{Message: &info.Message})
 	}
+	var confirmCompression compressionprot.ConfirmToolResultCompressionFunc
+	if workspace.options.AskUser != nil {
+		confirmCompression = workspace.confirmToolResultCompression
+	}
 	result, err = workspace.agent.Execute(runCtx, agentprot.Request{
-		Model: workspace.config.Model, SystemPrompt: workspace.system, History: workspace.modelHistory(), UserPrompt: prompt, Tools: tools,
-		Reasoning: workspace.config.Reasoning(), ProviderOptions: workspace.config.ProviderOptions,
+		Model: model, SystemPrompt: workspace.system, History: workspace.modelHistory(), UserPrompt: prompt, Tools: tools,
+		Reasoning: workspace.config.Reasoning(), ProviderOptions: workspace.config.ProviderOptions, MaxOutputTokens: workspace.config.MaxOutputTokens,
 		Options: loopprot.RunOptions{
 			MaxSteps: workspace.config.MaxSteps, MaxHistoryRounds: workspace.config.MaxHistoryRounds,
-			Compression: workspace.config.Compression, ConfirmTool: workspace.confirm, Hooks: hooks, Steering: options.Steering,
+			Compression: compressionConfig, ConfirmTool: workspace.confirm, Hooks: hooks, Steering: options.Steering,
+			ConfirmToolResultCompression: confirmCompression,
 		},
 	})
 	if runID := workspace.history.runID(); runID != "" {
@@ -379,6 +431,21 @@ func (workspace *Workspace) ExecuteTurn(ctx context.Context, prompt string, opti
 		}
 	}
 	return result, err
+}
+
+func (workspace *Workspace) confirmToolResultCompression(ctx context.Context, info compressionprot.ToolResultCompressionInfo) (bool, error) {
+	question := fmt.Sprintf("The result of %q has about %d tokens. The next request is estimated at %d tokens with a %d-token window. Summarize this tool result with one extra model call?",
+		info.ToolName, info.OriginalTokens, info.ContextTokens, info.ContextWindow)
+	if info.SummarizesExcerptOnly {
+		question += " The summary model can fit only an excerpt of this result."
+	}
+	question += " Declining stops this turn and keeps the original result in history."
+	answer, err := workspace.options.AskUser(ctx, toolsprot.UserQuestion{Question: question, Choices: []string{"Yes", "No"}})
+	if err != nil {
+		return false, err
+	}
+	answer = strings.TrimSpace(answer)
+	return strings.EqualFold(answer, "yes") || strings.EqualFold(answer, "y"), nil
 }
 
 func (workspace *Workspace) confirm(ctx context.Context, info loopprot.ToolConfirmationInfo) (loopprot.ToolConfirmationDecision, error) {

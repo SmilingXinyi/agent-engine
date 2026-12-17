@@ -220,6 +220,69 @@ func TestChatConfirmationHistoryAndReset(t *testing.T) {
 	}
 }
 
+func TestChatModelPickerSwitchesSubsequentRequests(t *testing.T) {
+	t.Setenv("AGENT_LLM_BASE_URL", "")
+	root := project(t)
+	path := filepath.Join(root, ".agents/workspace.yaml")
+	const config = "model: deepseek-flash\n"
+	if err := os.WriteFile(path, []byte(config), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var models, prompts []string
+	options := protocol.OpenOptions{Provider: cliProvider(func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+		var visible []string
+		for _, message := range request.Messages {
+			if message.Role == aiprot.RoleUser {
+				visible = append(visible, message.Text())
+			}
+		}
+		if len(visible) == 0 {
+			return aiprot.ModelResponse{}, errors.New("request has no user prompt")
+		}
+		prompts = append(prompts, visible[len(visible)-1])
+		if !slices.Equal(visible, prompts) {
+			return aiprot.ModelResponse{}, fmt.Errorf("model switch changed conversation history: %v, want %v", visible, prompts)
+		}
+		models = append(models, request.Model)
+		return aiprot.ModelResponse{Message: aiprot.TextMessage(aiprot.RoleAssistant, "done")}, nil
+	})}
+	var output bytes.Buffer
+	input := io.NopCloser(strings.NewReader(
+		"/model\n2\nfirst\n/model unavailable\n/model\n\nsecond\n/model deepseek-flash\nthird\n/model deepseek-v4-pro\nfourth\n/exit\n",
+	))
+	if err := chat(t.Context(), root, options, input, &lockedWriter{writer: &output}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(models, []string{"deepseek-v4-pro", "deepseek-v4-pro", "deepseek-flash", "deepseek-v4-pro"}) ||
+		!slices.Equal(prompts, []string{"first", "second", "third", "fourth"}) {
+		t.Fatalf("models=%v prompts=%v output=%s", models, prompts, output.String())
+	}
+	if !strings.Contains(output.String(), "1. deepseek-flash (current)") ||
+		!strings.Contains(output.String(), "2. deepseek-v4-pro (current)") ||
+		!strings.Contains(output.String(), "choose an available model with /model") {
+		t.Fatal(output.String())
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil || string(saved) != config {
+		t.Fatalf("session model changed workspace config: %s, %v", saved, err)
+	}
+}
+
+func TestActiveModelCommandStaysOutOfSteeringAndQueue(t *testing.T) {
+	var output bytes.Buffer
+	turns := chatTurns{model: "deepseek-flash", models: []string{"deepseek-flash", "deepseek-v4-pro"}, output: &output}
+	steering := new(loopprot.Steering)
+	var late []string
+	turns.activeInput(steering, inputLine{text: "/model", queued: true}, &late, nil)
+	if !turns.pickModel || turns.model != "deepseek-flash" {
+		t.Fatalf("picker was not deferred: %+v", turns)
+	}
+	turns.activeInput(steering, inputLine{text: "/model deepseek-v4-pro"}, &late, nil)
+	if turns.model != "deepseek-v4-pro" || turns.pickModel || len(turns.queue) != 0 || len(late) != 0 || len(steering.Unapplied()) != 0 {
+		t.Fatalf("model command leaked into turn input: %+v", turns)
+	}
+}
+
 func TestConfirmationEOFAndCancelledInputAreNotApproved(t *testing.T) {
 	for _, eof := range []bool{true, false} {
 		reader, writer := io.Pipe()

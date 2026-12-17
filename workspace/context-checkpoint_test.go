@@ -28,6 +28,77 @@ func newCheckpointProject(t *testing.T) string {
 	return root
 }
 
+func TestTruncatedCompactionDoesNotBlockTheUserTurn(t *testing.T) {
+	for _, scenario := range []struct {
+		name string
+		text string
+		want string
+	}{
+		{name: "retry succeeds", text: "older request", want: "long-lived goal"},
+		{name: "retry also truncates", text: "history begins " + strings.Repeat("旧内容", 6000) + " history ends", want: "history ends"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			root := newCheckpointProject(t)
+			const prompt = "总结下"
+			const incomplete = `{"user_goal":"partial provider output`
+			var summaryCalls, originalBudget, originalInput int
+			instance := openTest(t, root, protocol.OpenOptions{Provider: fakeProvider(func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+				if request.Metadata[compressionprot.MetadataPurpose] == compressionprot.PurposeSummary {
+					summaryCalls++
+					input := request.Messages[1].Text()
+					budget := *request.MaxOutputTokens
+					if summaryCalls == 1 {
+						originalBudget, originalInput = budget, len(input)
+					} else {
+						if summaryCalls != 2 || budget <= originalBudget || strings.Contains(input, "partial provider output") {
+							t.Fatalf("invalid summary retry: call %d with output budget %d", summaryCalls, budget)
+						}
+						if scenario.name == "retry succeeds" {
+							return answer(checkpointSummary), nil
+						}
+						if len(input) >= originalInput || !strings.Contains(input, "history begins") {
+							t.Fatal("retry did not shrink the input from the same transcript position")
+						}
+					}
+					response := answer(incomplete)
+					response.FinishReason = aiprot.FinishLength
+					response.Usage = aiprot.Usage{OutputTokens: budget, ReasoningTokens: budget, TotalTokens: budget}
+					return response, nil
+				}
+
+				latest := request.Messages[len(request.Messages)-1].Text()
+				if latest == prompt || latest == "after reopen" {
+					for _, message := range request.Messages {
+						if compressionprot.IsSummary(message) && strings.Contains(message.Text(), scenario.want) &&
+							!strings.Contains(message.Text(), "partial provider output") && !strings.Contains(message.Text(), strings.Repeat("旧内容", 1000)) {
+							return answer("continued"), nil
+						}
+					}
+					t.Fatal("normal request did not receive the recovered context")
+				}
+				return answer("recorded"), nil
+			})})
+			for _, turn := range []string{scenario.text, "second turn", prompt} {
+				result, err := instance.Execute(t.Context(), turn)
+				if err != nil || result.StopReason != loopprot.StopNatural {
+					t.Fatalf("turn failed: %s, %v", result.StopReason, err)
+				}
+			}
+			if summaryCalls != 2 || instance.History()[0].Text() != scenario.text {
+				t.Fatal("summary retries exceeded budget or original history was lost")
+			}
+			options := instance.options
+			if err := instance.Close(); err != nil {
+				t.Fatal(err)
+			}
+			reopened := openTest(t, root, options)
+			if _, err := reopened.Execute(t.Context(), "after reopen"); err != nil || summaryCalls != 2 {
+				t.Fatalf("reopening retried compaction: calls=%d, err=%v", summaryCalls, err)
+			}
+		})
+	}
+}
+
 func TestContextCheckpointSkipsOldRawHistoryAcrossRunsAndReopen(t *testing.T) {
 	root := newCheckpointProject(t)
 	const oldRaw = "original above the boundary"

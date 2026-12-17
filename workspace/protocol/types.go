@@ -49,9 +49,12 @@ type InitOptions struct {
 	SelectBuiltinTools func([]BuiltinToolGroup) (map[string]toolsprot.ToolConfig, error)
 }
 
-// TurnOptions overrides the configured loop mode for one execution. Steering
+// TurnOptions overrides the configured model and loop mode for one execution. Steering
 // accepts additional input only in dual mode. Use a new handle for each turn.
 type TurnOptions struct {
+	// Model selects one of the workspace's available models on its current service.
+	// The empty value uses the configured model.
+	Model    string
 	Mode     LoopMode
 	Steering *loopprot.Steering
 }
@@ -70,6 +73,7 @@ type Config struct {
 	MaxHistoryRounds   int                     `json:"maxHistoryRounds,omitempty"`
 	TurnTimeoutSeconds int                     `json:"turnTimeoutSeconds,omitempty"`
 	ModelMaxRetries    *int                    `json:"modelMaxRetries,omitempty"`
+	MaxOutputTokens    *int                    `json:"maxOutputTokens,omitempty"`
 	ReasoningEffort    string                  `json:"reasoningEffort,omitempty"`
 	ProviderOptions    map[string]any          `json:"providerOptions,omitempty"`
 	Compression        *compressionprot.Config `json:"compression,omitempty"`
@@ -91,10 +95,12 @@ type OpenOptions struct {
 	Approval            ApprovalMode
 	RequireShellPurpose bool
 	ConfirmTool         func(context.Context, loopprot.ToolConfirmationInfo) (loopprot.ToolConfirmationDecision, error)
-	AskUser             toolsprot.AskUserFunc
-	OnModelResponse     func(context.Context, ModelResponseInfo) error
-	Hooks               loopprot.Hooks
-	Warn                func(string)
+	// AskUser supplies interactive answers for the ask_user tool and for
+	// approval to summarize oversized tool results.
+	AskUser         toolsprot.AskUserFunc
+	OnModelResponse func(context.Context, ModelResponseInfo) error
+	Hooks           loopprot.Hooks
+	Warn            func(string)
 }
 
 // ModelResponseInfo describes a model call made directly by the workspace.

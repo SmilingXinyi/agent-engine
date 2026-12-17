@@ -103,7 +103,7 @@ func chat(ctx context.Context, directory string, options protocol.OpenOptions, i
 	if prompts.editor != nil {
 		fmt.Fprintln(output, "Enter: send | Shift+Enter: newline | Up/Down / Ctrl+R: history")
 	}
-	state := chatTurns{mode: instance.LoopMode(), output: output}
+	state := chatTurns{mode: instance.LoopMode(), model: instance.Model(), models: instance.AvailableModels(), output: output}
 	for {
 		prompt, err := state.readPrompt(ctx, instance, prompts, signals)
 		if errors.Is(err, io.EOF) || errors.Is(err, bubbline.ErrInterrupted) {
@@ -127,6 +127,13 @@ func chat(ctx context.Context, directory string, options protocol.OpenOptions, i
 func (turns *chatTurns) readPrompt(ctx context.Context, instance *workspace.Workspace, prompts *chatInput, signals <-chan os.Signal) (turnPrompt, error) {
 	for {
 		prompts.SetHistory(instance.History())
+		if turns.pickModel {
+			turns.pickModel = false
+			err := turns.chooseModel(ctx, prompts, signals)
+			if err != nil && !errors.Is(err, bubbline.ErrInterrupted) {
+				return turnPrompt{}, err
+			}
+		}
 		if queued, ok := turns.nextQueued(); ok {
 			return queued, nil
 		}
@@ -135,7 +142,7 @@ func (turns *chatTurns) readPrompt(ctx context.Context, instance *workspace.Work
 			return turnPrompt{}, err
 		}
 		command := strings.TrimSpace(text)
-		if turns.loopCommand(command) {
+		if turns.modelCommand(command) || turns.loopCommand(command) {
 			continue
 		}
 		switch command {
@@ -145,6 +152,7 @@ func (turns *chatTurns) readPrompt(ctx context.Context, instance *workspace.Work
 			return turnPrompt{}, io.EOF
 		case "/help":
 			fmt.Fprintln(turns.output, "/help show commands · /history show JSON · /reset clear context · /exit close workspace")
+			fmt.Fprintln(turns.output, "/model [model-id] select the model for subsequent turns")
 			fmt.Fprintln(turns.output, "Ask in chat to configure this workspace, add an MCP server, or install a skill. Reopen to load changes.")
 			fmt.Fprintln(turns.output, "/loop [single|dual] set next turn mode · /queue show queue · /queue resume continue queue · /steer retry resend unapplied steering")
 			if prompts.editor != nil {

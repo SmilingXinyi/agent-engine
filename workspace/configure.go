@@ -88,13 +88,19 @@ func Configure(ctx context.Context, directory string, options protocol.Configure
 			fmt.Fprintf(&input, "\nCurrent workspace model: %s\nCurrent API type: %s\n", config.Model, config.APIType)
 		}
 	}
-	config = config.WithDefaults()
+	config, err = resolveModelConfig(config)
+	if err != nil {
+		return false, err
+	}
 	if strings.TrimSpace(config.Model) == "" {
 		return false, fmt.Errorf("configure a workspace model or set AGENT_LLM_MODEL")
 	}
 	provider, err := workspaceProvider(config, options.Provider)
 	if err != nil {
-		fallback := (protocol.Config{}).WithDefaults()
+		fallback, resolveErr := resolveModelConfig(protocol.Config{})
+		if resolveErr != nil {
+			return false, errors.Join(err, resolveErr)
+		}
 		if strings.TrimSpace(fallback.Model) == "" || fallback.BaseURL == "" {
 			return false, err
 		}
@@ -124,6 +130,7 @@ func Configure(ctx context.Context, directory string, options protocol.Configure
 			aiprot.TextMessage(aiprot.RoleUser, input.String()),
 		},
 		OutputFormat:    &aiprot.OutputFormat{Type: aiprot.OutputJSON},
+		MaxOutputTokens: config.MaxOutputTokens,
 		Reasoning:       config.Reasoning(),
 		ProviderOptions: config.ProviderOptions,
 	})
@@ -261,7 +268,7 @@ func completeYAMLConfig(content, template string) (string, error) {
 func addMissingSettings(settings, defaults map[string]any) (changed bool) {
 	for name, defaultValue := range defaults {
 		value, exists := settings[name]
-		if !exists || value == nil {
+		if !exists || (value == nil && defaultValue != nil) {
 			settings[name] = defaultValue
 			changed = true
 			continue
@@ -288,8 +295,13 @@ func validateConfigChange(root, name, content string) error {
 		if err := config.Validate(); err != nil {
 			return err
 		}
-		if config.BaseURL != "" {
-			_, err := workspaceProvider(config.WithDefaults(), nil)
+		explicitEndpoint := config.BaseURL != ""
+		config, err := resolveModelConfig(config)
+		if err != nil {
+			return err
+		}
+		if explicitEndpoint {
+			_, err := workspaceProvider(config, nil)
 			return err
 		}
 	case toolsConfigName:

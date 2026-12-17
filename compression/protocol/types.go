@@ -8,10 +8,13 @@ import (
 )
 
 const (
-	MetadataPurpose    = "compression_purpose"
-	PurposeSummary     = "conversation_summary"
-	SummaryMarker      = "[Conversation history compacted]"
-	summaryMetadataKey = "compression_summary"
+	MetadataPurpose          = "compression_purpose"
+	PurposeSummary           = "conversation_summary"
+	PurposeToolResultSummary = "tool_result_summary"
+	SummaryMarker            = "[Conversation history compacted]"
+	ToolResultSummaryMarker  = "[Tool result summarized]"
+	summaryMetadataKey       = "compression_summary"
+	toolSummaryMetadataKey   = "compression_tool_result_summary"
 )
 
 // TokenCounter can use a model-specific tokenizer. Messages contain only
@@ -21,11 +24,12 @@ type TokenCounter func([]aiprot.Message) int
 type GenerateFunc func(context.Context, aiprot.ModelRequest) (aiprot.ModelResponse, error)
 
 type Config struct {
-	// ContextWindow enables percentage-based triggering when positive.
+	// ContextWindow enables percentage-based history summarization and
+	// approval for tool-result compression when positive.
 	ContextWindow int `json:"contextWindow,omitempty"`
 	// TriggerPercent defaults to 80 and uses a 0–100 scale.
 	TriggerPercent float64 `json:"triggerPercent,omitempty"`
-	// ToolResultTokens caps the estimated text tokens per tool result. Default 1024.
+	// ToolResultTokens caps the output of an approved tool-result summary. Default 1024.
 	ToolResultTokens int `json:"toolResultTokens,omitempty"`
 	// KeepRecentRounds protects the latest rounds. Nil defaults to two. An
 	// explicit zero retains no raw rounds unless MaxRecentRounds is positive.
@@ -55,8 +59,23 @@ type Request struct {
 	// Use it immediately before an ordinary model call.
 	ProtectActiveTurn bool
 	// ProtectedTail keeps this many final messages in their original rounds.
-	// Tool output trimming still applies.
 	ProtectedTail int
+	// ReservedTokens accounts for tool definitions and any explicit output budget.
+	ReservedTokens int
+	// ConfirmToolResultCompression is called only when the remaining model
+	// context exceeds its budget and a tool result can be shortened.
+	ConfirmToolResultCompression ConfirmToolResultCompressionFunc
+}
+
+type ConfirmToolResultCompressionFunc func(context.Context, ToolResultCompressionInfo) (bool, error)
+
+type ToolResultCompressionInfo struct {
+	ToolName              string
+	ToolCallID            string
+	OriginalTokens        int
+	ContextTokens         int
+	ContextWindow         int
+	SummarizesExcerptOnly bool
 }
 
 type ContextUsage struct {
@@ -66,7 +85,8 @@ type ContextUsage struct {
 	Percent float64 `json:"percent"`
 }
 
-// ToolArchive records the complete tool result at a position in the input.
+// ToolArchive records the complete tool result and its position after any
+// history summarization, before the result itself was replaced.
 type ToolArchive struct {
 	MessageIndex int
 	PartIndex    int
@@ -80,5 +100,5 @@ type Result struct {
 	TrimmedToolResults int
 	ToolArchives       []ToolArchive
 	SummarizedRounds   int
-	SummaryUsage       aiprot.Usage
+	SummaryUsage       aiprot.Usage // Includes history and tool-result summary calls.
 }

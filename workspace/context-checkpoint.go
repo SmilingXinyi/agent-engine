@@ -34,7 +34,7 @@ func (workspace *Workspace) loadContextCheckpoint() (*contextCheckpoint, error) 
 	}
 	run, exists := workspace.history.completedRuns[checkpoint.Sequence]
 	if checkpoint.Version != contextCheckpointVersion || !exists || run.runID != checkpoint.RunID ||
-		!slices.ContainsFunc(checkpoint.Messages, compressionprot.IsSummary) {
+		!slices.ContainsFunc(checkpoint.Messages, compressionprot.IsCompactedMessage) {
 		return nil, errors.New("context checkpoint does not match the journal; restore it or reset the workspace")
 	}
 	request := agentprot.Request{Model: workspace.config.Model, History: checkpoint.Messages}
@@ -76,7 +76,7 @@ func (workspace *Workspace) modelHistory() []aiprot.Message {
 }
 
 func (workspace *Workspace) saveContextCheckpoint(runID string, messages []aiprot.Message) error {
-	if !slices.ContainsFunc(messages, compressionprot.IsSummary) {
+	if !slices.ContainsFunc(messages, compressionprot.IsCompactedMessage) {
 		return nil
 	}
 	// Agent prepends the current workspace system prompt. Rebuild it on

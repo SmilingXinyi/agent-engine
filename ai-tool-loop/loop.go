@@ -118,6 +118,17 @@ func (loop *Loop) Run(ctx context.Context, request protocol.Request) (result pro
 
 func (loop *Loop) runSteps(ctx context.Context, request protocol.Request, tools map[string]protocol.Tool, compressor *compression.Compressor, result *protocol.Result) ([]aiprot.Message, error) {
 	contextMessages := result.Messages
+	reservedTokens := 0
+	if compressor != nil {
+		definitions := make([]aiprot.ToolDefinition, len(request.Tools))
+		for index, tool := range request.Tools {
+			definitions[index] = tool.Definition
+		}
+		reservedTokens = compression.MeasureRequest(aiprot.ModelRequest{Tools: definitions})
+		if request.MaxOutputTokens != nil {
+			reservedTokens += *request.MaxOutputTokens
+		}
+	}
 	steering := request.Options.Steering
 	activeStart := len(result.Messages)
 	if steering != nil {
@@ -148,7 +159,8 @@ func (loop *Loop) runSteps(ctx context.Context, request protocol.Request, tools 
 			report, compactErr := compressor.Compact(ctx, compressionprot.Request{
 				Model: request.Model, Messages: stepMessages, MaxHistoryRounds: request.Options.MaxHistoryRounds,
 				ProtectActiveTurn: true, ProviderOptions: request.ProviderOptions,
-				ProtectedTail: protectedTail,
+				ProtectedTail: protectedTail, ReservedTokens: reservedTokens,
+				ConfirmToolResultCompression: request.Options.ConfirmToolResultCompression,
 			})
 			result.Usage.Add(report.SummaryUsage)
 			if compactErr != nil {

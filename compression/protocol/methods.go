@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"strings"
 
@@ -69,4 +70,31 @@ func NewSummaryMessage(text string) aiprot.Message {
 func IsSummary(message aiprot.Message) bool {
 	marked, _ := message.Metadata[summaryMetadataKey].(bool)
 	return marked && message.Role == aiprot.RoleAssistant && strings.HasPrefix(message.Text(), SummaryMarker+"\n")
+}
+
+// MarkToolResultSummary attaches a local marker to an approved replacement.
+func MarkToolResultSummary(result *aiprot.ToolResult) {
+	result.Metadata = maps.Clone(result.Metadata)
+	if result.Metadata == nil {
+		result.Metadata = make(map[string]any, 1)
+	}
+	result.Metadata[toolSummaryMetadataKey] = true
+}
+
+func IsToolResultSummary(result *aiprot.ToolResult) bool {
+	marked, _ := result.Metadata[toolSummaryMetadataKey].(bool)
+	return marked
+}
+
+// IsCompactedMessage identifies model-visible history changed by compression.
+func IsCompactedMessage(message aiprot.Message) bool {
+	if IsSummary(message) {
+		return true
+	}
+	for _, part := range message.Parts {
+		if part.ToolResult != nil && IsToolResultSummary(part.ToolResult) {
+			return true
+		}
+	}
+	return false
 }
