@@ -184,6 +184,7 @@ func (turns *chatTurns) run(ctx context.Context, instance *workspace.Workspace, 
 	}()
 
 	var composer <-chan inputLine
+	var activePrompt *terminalPrompt
 	var cancelComposer context.CancelFunc
 	var modal <-chan struct{}
 	var lateSteering []string
@@ -194,9 +195,8 @@ func (turns *chatTurns) run(ctx context.Context, instance *workspace.Workspace, 
 			return
 		}
 		readCtx, stop := context.WithCancel(runCtx)
-		lines := make(chan inputLine, 1)
-		cancelComposer, composer = stop, lines
-		go func() { lines <- prompts.readTerminal(readCtx, "[running] Enter steers · Tab queues > ", true, true) }()
+		activePrompt = prompts.startTerminal(readCtx, "[running] Enter steers · Tab queues > ", true, true)
+		cancelComposer, composer = stop, activePrompt.result
 	}
 	interrupt := func(exit bool) {
 		exiting = exiting || exit || interrupted
@@ -223,7 +223,7 @@ func (turns *chatTurns) run(ctx context.Context, instance *workspace.Workspace, 
 		if composer != nil {
 			cancelComposer()
 			line := <-composer
-			composer = nil
+			composer, activePrompt = nil, nil
 			handleLine(line)
 		}
 	}
@@ -244,9 +244,21 @@ func (turns *chatTurns) run(ctx context.Context, instance *workspace.Workspace, 
 			return result
 		case line := <-composer:
 			cancelComposer()
-			composer = nil
+			composer, activePrompt = nil, nil
 			handleLine(line)
 		case interaction := <-interactions:
+			if interaction.printed != nil {
+				// Print above a live editor without releasing the terminal or
+				// disturbing its draft. If it just completed, join before writing.
+				if activePrompt != nil && activePrompt.print(interaction.text) {
+					interaction.printed <- nil
+				} else {
+					stopComposer()
+					_, err := fmt.Fprintln(turns.output, interaction.text)
+					interaction.printed <- err
+				}
+				continue
+			}
 			stopComposer()
 			modal = interaction.done
 			close(interaction.ready)

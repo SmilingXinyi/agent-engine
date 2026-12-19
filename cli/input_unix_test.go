@@ -103,9 +103,43 @@ func terminalPair(t *testing.T) (*os.File, *os.File, *terminalTranscript) {
 
 func terminalRead(t *testing.T, input *chatInput, ctx context.Context, prompt string, multiline bool) <-chan inputLine {
 	t.Helper()
+	ctx, cancel := context.WithCancel(ctx)
 	result := make(chan inputLine, 1)
-	go func() { text, err := input.Read(ctx, prompt, multiline); result <- inputLine{text: text, err: err} }()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		text, err := input.Read(ctx, prompt, multiline)
+		result <- inputLine{text: text, err: err}
+	}()
+	t.Cleanup(func() {
+		cancel()
+		waitForTerminalExit(t, done)
+	})
 	return result
+}
+
+func startTTYChat(t *testing.T, root string, options protocol.OpenOptions, slave *os.File) <-chan error {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	finished, done := make(chan error, 1), make(chan struct{})
+	go func() {
+		defer close(done)
+		finished <- chat(ctx, root, options, slave, &lockedWriter{writer: slave}, nil)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		waitForTerminalExit(t, done)
+	})
+	return finished
+}
+
+func waitForTerminalExit(t *testing.T, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Error("terminal goroutine did not exit before cleanup")
+	}
 }
 
 func readResult(t *testing.T, result <-chan inputLine) inputLine {
@@ -315,6 +349,50 @@ func TestTerminalBracketedPasteWaitsForSubmission(t *testing.T) {
 	}
 }
 
+func TestTerminalMultilinePasteKeepsAllLinesAndAllowsNewline(t *testing.T) {
+	master, slave, transcript := terminalPair(t)
+	input := newChatInput(slave, slave)
+	t.Cleanup(input.Close)
+	result := terminalRead(t, input, t.Context(), "paste JSON> ", true)
+	transcript.wait(t, "paste JSON>")
+
+	json := "[\n" + strings.Repeat("  0,\n", 28) + "  \"" + strings.Repeat("x", 1024) + "\"\n]"
+	const shiftEnter = "\x1b[13;2u"
+	typeKeys(t, master, "Inspect this JSON:"+shiftEnter+shiftEnter+"```"+shiftEnter+
+		"\x1b[200~"+json+"\x1b[201~"+shiftEnter+"```"+shiftEnter+"Done.\r")
+	want := "Inspect this JSON:\n\n```\n" + json + "\n```\nDone."
+	if line := readResult(t, result); line.err != nil || line.text != want {
+		t.Fatalf("paste=%q err=%v; want %q", line.text, line.err, want)
+	}
+}
+
+func TestTerminalPrintKeepsActiveDraft(t *testing.T) {
+	master, slave, transcript := terminalPair(t)
+	input := newChatInput(slave, slave)
+	t.Cleanup(input.Close)
+	ctx, cancel := context.WithCancel(t.Context())
+	prompt := input.startTerminal(ctx, "running> ", true, true)
+	t.Cleanup(func() {
+		cancel()
+		waitForTerminalExit(t, prompt.done)
+	})
+	transcript.wait(t, "running>")
+	typeKeys(t, master, "draft")
+	transcript.wait(t, "draft")
+	if !prompt.print("[tool] finished") {
+		t.Fatal("active prompt did not accept transcript output")
+	}
+	transcript.wait(t, "[tool] finished")
+	typeKeys(t, master, "\x1b[13;2ucontinued\r")
+	if line := readResult(t, prompt.result); line.err != nil || line.text != "draft\ncontinued" {
+		t.Fatalf("draft=%q err=%v", line.text, line.err)
+	}
+	waitForTerminalExit(t, prompt.done)
+	if prompt.print("after exit") {
+		t.Fatal("closed prompt accepted transcript output")
+	}
+}
+
 func TestTerminalConfirmationHasNoHistoryAndInterruptsPartialAnswer(t *testing.T) {
 	master, slave, transcript := terminalPair(t)
 	input := newChatInput(slave, slave)
@@ -381,8 +459,7 @@ func TestTTYChatPreservesMultilineThroughAgentAndReopen(t *testing.T) {
 		received = request.Messages[len(request.Messages)-1].Text()
 		return aiprot.ModelResponse{Message: aiprot.TextMessage(aiprot.RoleAssistant, "received")}, nil
 	})}
-	finished := make(chan error, 1)
-	go func() { finished <- chat(t.Context(), root, options, slave, &lockedWriter{writer: slave}, nil) }()
+	finished := startTTYChat(t, root, options, slave)
 	transcript.wait(t, "\x1b[>1u")
 	transcript.wait(t, ">\r\n")
 	typeKeys(t, master, "/a/project/file\x1b[13;2uplease inspect\r")

@@ -17,7 +17,6 @@ const editorNewlineKey = legacytea.KeyCtrlO
 func newEditor(multiline bool) *bubbline.Editor {
 	editor := bubbline.New()
 	editor.NextPrompt = "· "
-	editor.MaxHeight = 12
 	editor.KeyMap.AlwaysComplete.Unbind()
 	if multiline {
 		editor.KeyMap.AlwaysNewline = key.NewBinding(
@@ -40,6 +39,20 @@ type promptModel struct {
 	active       bool
 	completed    bool
 	queued       bool
+	printed      chan struct{}
+}
+
+type promptPrint struct {
+	text    string
+	printed chan struct{}
+}
+
+func filterPromptMessage(model tea.Model, message tea.Msg) tea.Msg {
+	if request, ok := message.(promptPrint); ok {
+		model.(*promptModel).printed = request.printed
+		return tea.Println(request.text)()
+	}
+	return message
 }
 
 func (model *promptModel) Init() tea.Cmd { return nil }
@@ -47,6 +60,12 @@ func (model *promptModel) Init() tea.Cmd { return nil }
 func (model *promptModel) View() tea.View { return tea.NewView(model.Editor.View()) }
 
 func (model *promptModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
+	// The renderer has processed the print message before calling Update.
+	if model.printed != nil {
+		close(model.printed)
+		model.printed = nil
+		return model, nil
+	}
 	var editorMessage legacytea.Msg
 	switch message := message.(type) {
 	case tea.KeyPressMsg:

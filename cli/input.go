@@ -26,8 +26,10 @@ type inputLine struct {
 }
 
 type terminalInteraction struct {
-	ready chan struct{}
-	done  chan struct{}
+	ready   chan struct{}
+	done    chan struct{}
+	text    string
+	printed chan error
 }
 
 // The chat loop grants stdin to a modal prompt after its composer exits.
@@ -51,6 +53,21 @@ func (interactions terminalInteractions) acquire(ctx context.Context) (func(), e
 			return nil, err
 		}
 		return func() { close(interaction.done) }, nil
+	}
+}
+
+func (interactions terminalInteractions) print(ctx context.Context, text string) error {
+	request := terminalInteraction{text: text, printed: make(chan error, 1)}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case interactions <- request:
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case err := <-request.printed:
+		return err
 	}
 }
 
@@ -146,6 +163,34 @@ func (input *chatInput) Read(ctx context.Context, prompt string, multiline bool)
 }
 
 func (input *chatInput) readTerminal(ctx context.Context, prompt string, multiline, active bool) inputLine {
+	return <-input.startTerminal(ctx, prompt, multiline, active).result
+}
+
+type terminalPrompt struct {
+	program *tea.Program
+	result  chan inputLine
+	done    chan struct{}
+}
+
+// print reports whether the active renderer accepted the line. If the prompt
+// has already exited, the caller can print after joining it instead.
+func (prompt *terminalPrompt) print(text string) bool {
+	printed := make(chan struct{})
+	prompt.program.Send(promptPrint{text: text, printed: printed})
+	select {
+	case <-printed:
+		return true
+	case <-prompt.done:
+		select {
+		case <-printed:
+			return true
+		default:
+			return false
+		}
+	}
+}
+
+func (input *chatInput) startTerminal(ctx context.Context, prompt string, multiline, active bool) *terminalPrompt {
 	editor := input.editor
 	if !multiline {
 		// Approval input has no history and must not inherit a draft or a
@@ -165,8 +210,19 @@ func (input *chatInput) readTerminal(ctx context.Context, prompt string, multili
 		tea.WithInput(input.reader),
 		tea.WithOutput(terminalWriter{File: input.terminalOutput, writer: input.output}),
 		tea.WithoutSignalHandler(),
+		tea.WithFilter(filterPromptMessage),
 	)
+	terminal := &terminalPrompt{program: program, result: make(chan inputLine, 1), done: make(chan struct{})}
+	go func() {
+		defer close(terminal.done)
+		terminal.result <- input.runTerminal(ctx, program, model, multiline, active)
+	}()
+	return terminal
+}
+
+func (input *chatInput) runTerminal(ctx context.Context, program *tea.Program, model *promptModel, multiline, active bool) inputLine {
 	_, err := program.Run()
+	editor := model.Editor
 	if multiline {
 		input.keepDraft = (ctx.Err() != nil && !model.completed) || (active && editor.Err == bubbline.ErrInterrupted)
 	}

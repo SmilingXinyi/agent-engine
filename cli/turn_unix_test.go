@@ -64,8 +64,7 @@ func TestTTYChatDualQueuesAndSteersAcrossToolPrompts(t *testing.T) {
 		}
 		return aiprot.ModelResponse{Message: aiprot.TextMessage(aiprot.RoleAssistant, "finished")}, nil
 	})}
-	finished := make(chan error, 1)
-	go func() { finished <- chat(t.Context(), root, options, slave, &lockedWriter{writer: slave}, nil) }()
+	finished := startTTYChat(t, root, options, slave)
 	transcript.wait(t, ">\r\n")
 	mark := transcript.mark()
 	typeKeys(t, master, "/loop dual\r")
@@ -102,6 +101,7 @@ func TestTTYChatDualQueuesAndSteersAcrossToolPrompts(t *testing.T) {
 		t.Fatalf("wrong answer passed to ask_user: %+v", last)
 	}
 	transcript.waitAfter(t, mark, "correct the draft")
+	transcript.waitAfter(t, mark, "[tool] ask_user · succeeded")
 	mark = transcript.mark()
 	typeKeys(t, master, "\x1b[13;2uwith another line\r")
 	accepted := transcript.waitAfter(t, mark, "[steer] accepted for this turn")
@@ -168,8 +168,7 @@ func TestTTYChatDualPausesQueueAndLetsUserResendSteering(t *testing.T) {
 			return aiprot.ModelResponse{Message: aiprot.TextMessage(aiprot.RoleAssistant, "finished")}, nil
 		}
 	})}
-	finished := make(chan error, 1)
-	go func() { finished <- chat(t.Context(), root, options, slave, &lockedWriter{writer: slave}, nil) }()
+	finished := startTTYChat(t, root, options, slave)
 	transcript.wait(t, ">\r\n")
 	mark := transcript.mark()
 	typeKeys(t, master, "cancel this\r")

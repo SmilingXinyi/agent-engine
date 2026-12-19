@@ -117,12 +117,8 @@ func (display *runDisplay) tool(ctx context.Context, info loopprot.ToolEndInfo, 
 }
 
 func (display *runDisplay) print(ctx context.Context, text string) error {
-	// Pause the composer before printing transcript lines outside its renderer.
 	if display.interactions != nil {
-		release, err := display.interactions.acquire(ctx)
-		if err == nil {
-			defer release()
-		}
+		return display.interactions.print(ctx, text)
 	}
 	_, err := fmt.Fprintln(display.output, text)
 	return err
