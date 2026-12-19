@@ -99,6 +99,70 @@ func TestTruncatedCompactionDoesNotBlockTheUserTurn(t *testing.T) {
 	}
 }
 
+func TestFailedSummaryIsRecordedWithoutReplayingItsResponse(t *testing.T) {
+	const malformed = `{"user_goal":"goal","decisions":[42],"key_facts":"","open_items":"","agreements":"","keep_recent_rounds":1}`
+	for _, usage := range []aiprot.Usage{{}, {InputTokens: 100, OutputTokens: 20, TotalTokens: 120}} {
+		name := "without usage"
+		if usage.TotalTokens != 0 {
+			name = "with usage"
+		}
+		t.Run(name, func(t *testing.T) {
+			root := newCheckpointProject(t)
+			failed := true
+			options := protocol.OpenOptions{Provider: fakeProvider(func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+				for _, message := range request.Messages {
+					if strings.Contains(message.Text(), malformed) {
+						t.Fatal("failed summary was replayed as conversation history")
+					}
+				}
+				if request.Metadata[compressionprot.MetadataPurpose] == compressionprot.PurposeSummary {
+					if !failed {
+						return answer(checkpointSummary), nil
+					}
+					response := answer(malformed)
+					response.FinishReason, response.Usage = aiprot.FinishStop, usage
+					return response, nil
+				}
+				return answer("recorded"), nil
+			})}
+			instance := openTest(t, root, options)
+			for _, prompt := range []string{"first turn", "second turn"} {
+				if _, err := instance.Execute(t.Context(), prompt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result, err := instance.Execute(t.Context(), "summarize")
+			if err == nil || !strings.Contains(err.Error(), "invalid summary JSON") || result.StopReason != loopprot.StopError {
+				t.Fatalf("expected a summary parse error: %+v, %v", result, err)
+			}
+			journal := events(t, root)
+			diagnostic, ended := journal[len(journal)-2], journal[len(journal)-1]
+			metrics := diagnostic.Data.ModelUsage
+			if diagnostic.Type != protocol.ModelUsage || metrics == nil || metrics.Purpose != compressionprot.PurposeSummary ||
+				metrics.ResponseText == nil || *metrics.ResponseText != malformed || metrics.FinishReason != aiprot.FinishStop {
+				t.Fatalf("missing summary response in diagnostic: %+v", diagnostic)
+			}
+			if (usage.TotalTokens == 0 && metrics.Usage != nil) || (usage.TotalTokens != 0 && (metrics.Usage == nil || *metrics.Usage != usage)) {
+				t.Fatalf("unexpected diagnostic usage: %+v", metrics.Usage)
+			}
+			if ended.Type != protocol.RunEnded || ended.Data.Error != err.Error() {
+				t.Fatalf("missing parse error in run end: %+v", ended)
+			}
+			if err := instance.Close(); err != nil {
+				t.Fatal(err)
+			}
+			failed = false
+			reopened := openTest(t, root, options)
+			if len(reopened.History()) != 5 {
+				t.Fatalf("diagnostic response entered history: %+v", reopened.History())
+			}
+			if _, err := reopened.Execute(t.Context(), "continue after failure"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestContextCheckpointSkipsOldRawHistoryAcrossRunsAndReopen(t *testing.T) {
 	root := newCheckpointProject(t)
 	const oldRaw = "original above the boundary"

@@ -276,6 +276,7 @@ func TestSummaryFailureRetainsHistory(t *testing.T) {
 		err      error
 	}{
 		{name: "invalid response", response: aiprot.ModelResponse{Message: aiprot.TextMessage(aiprot.RoleAssistant, `{"user_goal":"missing other fields"}`)}},
+		{name: "invalid field type", response: aiprot.ModelResponse{Message: aiprot.TextMessage(aiprot.RoleAssistant, `{"user_goal":"goal","decisions":["valid",42],"key_facts":"","open_items":"","agreements":"","keep_recent_rounds":1}`)}},
 		{name: "provider error", response: summaryResponse(1), err: failure},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -288,6 +289,84 @@ func TestSummaryFailureRetainsHistory(t *testing.T) {
 			report, err := compressor.Compact(context.Background(), protocol.Request{Model: "test", Messages: messages, MaxHistoryRounds: 1})
 			if err == nil || (test.err != nil && !errors.Is(err, failure)) || report.SummarizedRounds != 0 || !reflect.DeepEqual(report.Messages, messages) {
 				t.Fatalf("summary failure changed history: %+v, %v", report, err)
+			}
+		})
+	}
+}
+
+func TestSummaryRequestsSchemaAndAcceptsStringArrays(t *testing.T) {
+	keep := 0
+	compressor, err := compression.New(protocol.Config{KeepRecentRounds: &keep}, func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+		format := request.OutputFormat
+		if format == nil || format.Type != aiprot.OutputJSONSchema || !format.Strict || format.Name != "conversation_summary" {
+			t.Fatalf("missing strict summary schema: %+v", format)
+		}
+		var schema struct {
+			Properties           map[string]struct{ Type string }
+			Required             []string
+			AdditionalProperties bool
+		}
+		if err := json.Unmarshal(format.Schema, &schema); err != nil || schema.AdditionalProperties || len(schema.Required) != 6 {
+			t.Fatalf("invalid summary schema: %s, %v", format.Schema, err)
+		}
+		for _, name := range []string{"user_goal", "decisions", "key_facts", "open_items", "agreements"} {
+			if schema.Properties[name].Type != "string" {
+				t.Errorf("%s is not a string in the schema", name)
+			}
+		}
+		if schema.Properties["keep_recent_rounds"].Type != "integer" {
+			t.Fatal("keep_recent_rounds is not an integer")
+		}
+		return aiprot.ModelResponse{Message: aiprot.TextMessage(aiprot.RoleAssistant, `{"user_goal":"goal","decisions":["first decision","second decision"],"key_facts":[],"open_items":["continue"],"agreements":"","keep_recent_rounds":0}`)}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := compressor.Compact(t.Context(), protocol.Request{
+		Model: "test", ForceSummary: true, Messages: []aiprot.Message{aiprot.TextMessage(aiprot.RoleUser, "older request")},
+	})
+	if err != nil || report.SummarizedRounds != 1 || !strings.Contains(report.Messages[0].Text(), "first decision\nsecond decision") || !strings.Contains(report.Messages[0].Text(), "Open items: continue") {
+		t.Fatalf("array summary was not retained: %+v, %v", report, err)
+	}
+}
+
+func TestSummarySchemaFallbackOnUnsupportedFormat(t *testing.T) {
+	for _, scenario := range []struct {
+		name     string
+		message  string
+		fallback bool
+	}{
+		{name: "unsupported schema", message: "response_format json_schema is not supported", fallback: true},
+		{name: "unrelated invalid request", message: "input exceeds context window"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			keep, calls := 0, 0
+			failure := &aiprot.Error{Code: aiprot.ErrorUpstream, Message: scenario.message, CallInfo: aiprot.CallInfo{StatusCode: 400}}
+			compressor, err := compression.New(protocol.Config{KeepRecentRounds: &keep}, func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+				calls++
+				if calls == 1 {
+					if request.OutputFormat == nil {
+						t.Fatal("initial request lacked schema")
+					}
+					return aiprot.ModelResponse{}, failure
+				}
+				if request.OutputFormat != nil || !strings.Contains(request.Messages[1].Text(), "older request") {
+					t.Fatal("fallback did not retry the same transcript without schema")
+				}
+				return summaryResponse(0), nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			report, err := compressor.Compact(t.Context(), protocol.Request{
+				Model: "test", ForceSummary: true, Messages: []aiprot.Message{aiprot.TextMessage(aiprot.RoleUser, "older request")},
+			})
+			if scenario.fallback {
+				if err != nil || calls != 2 || report.SummarizedRounds != 1 {
+					t.Fatalf("fallback failed: %+v, calls=%d, err=%v", report, calls, err)
+				}
+			} else if !errors.Is(err, failure) || calls != 1 {
+				t.Fatalf("unrelated error retried: calls=%d, err=%v", calls, err)
 			}
 		})
 	}

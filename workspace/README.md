@@ -77,7 +77,7 @@ The optional `model` field defaults to the workspace model. The subagent uses it
 
 `.agents/state/history.ndjson` is the source of the full execution history. Every newline-terminated JSON event has `version`, increasing `sequence`, `time`, `type`, optional `run_id` and `data`. Types are `run_started`, `user_message`, `model_message`, `model_usage`, `tool_started`, `tool_result`, `run_ended` and `context_reset`. SDK messages, raw tool arguments and large JSON extension numbers are preserved.
 
-New model messages include the model, request ID, estimated context size and available token usage in `data.model_usage`. Separate requests such as summaries and Guardian reviews record available usage in `model_usage` events. Older messages without usage remain readable.
+New model messages include the model, request ID, estimated context size, finish reason and available token usage in `data.model_usage`. Separate requests such as summaries and Guardian reviews record their response text and diagnostics in `model_usage` events, even when token usage is unavailable. Internal responses are excluded from conversation replay. `run_ended.error` records the execution failure, with provider errors recorded by classification and available HTTP status. Older messages without these fields remain readable.
 
 User input is synced before model calls; model responses before dispatch; tool starts after approval and before execution; results immediately after return. Each event appends only new data. Write or sync failure prevents further calls until reopening. Model configuration, authentication headers and credentials are not serialized; user/model text and tool output are stored as supplied.
 

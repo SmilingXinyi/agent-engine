@@ -208,15 +208,23 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 		}
 		hasMessage := purpose == "" && info.Error == nil && len(info.Response.Message.Parts) > 0
 		hasUsage := info.Response.Usage != (aiprot.Usage{})
-		if !hasMessage && !hasUsage {
+		if purpose == "" && !hasMessage && !hasUsage && info.Error == nil && info.Response.FinishReason == "" {
 			return nil
 		}
 		modelUsage := protocol.ModelUsageData{
 			Model: info.Request.Model, RequestID: info.RequestID, Purpose: purpose,
 			ContextTokensEstimate: compression.MeasureRequest(info.Request),
+			FinishReason:          info.Response.FinishReason,
 		}
 		if hasUsage {
 			modelUsage.Usage = &info.Response.Usage
+		}
+		if purpose != "" || (info.Error != nil && len(info.Response.Message.Parts) > 0) {
+			text := info.Response.Message.Text()
+			modelUsage.ResponseText = &text
+		}
+		if info.Error != nil {
+			modelUsage.Error = historyError(info.Error)
 		}
 		data := protocol.EventData{ModelUsage: &modelUsage}
 		runID := workspace.history.runID()
@@ -420,7 +428,7 @@ func (workspace *Workspace) ExecuteTurn(ctx context.Context, prompt string, opti
 		}
 		data := protocol.EventData{StopReason: result.StopReason}
 		if err != nil {
-			data.Error = "execution failed or was cancelled"
+			data.Error = historyError(err)
 			data.StopReason = loopprot.StopError
 		}
 		if endErr := workspace.history.append(protocol.RunEnded, runID, data); endErr != nil {

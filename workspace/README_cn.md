@@ -109,9 +109,9 @@ Workspace 默认将 MCP 图片保存到 `.agents/state/mcp-media/`。工具结�
 {"version":1,"sequence":2,"time":"2026-11-04T00:00:01Z","type":"user_message","run_id":"run_example","data":{"message":{"role":"user","parts":[{"type":"text","text":"你好"}]}}}
 ~~~
 
-事件类型为 `run_started`、`user_message`、`model_message`、`model_usage`、`tool_started`、`tool_result`、`run_ended`、`context_reset`。消息直接复用 SDK 协议；工具参数的原始 JSON 和扩展数据的大整数不会经过 float64 转换。错误诊断只记录通用运行状态，不序列化模型配置、HTTP headers 或认证信息；用户消息、模型消息及工具输出会原样进入历史。
+事件类型为 `run_started`、`user_message`、`model_message`、`model_usage`、`tool_started`、`tool_result`、`run_ended`、`context_reset`。消息直接复用 SDK 协议；工具参数的原始 JSON 和扩展数据的大整数不会经过 float64 转换。`run_ended.error` 记录具体执行错误，供应商错误记录分类和可用的 HTTP 状态码；用户消息、模型消息及工具输出会原样进入历史。
 
-每条新写入的 `model_message` 在 `data.model_usage` 记录模型、请求 ID 和上下文 Token 估算。供应商提供用量时，`usage` 记录输入、输出、推理、总量及可用的缓存用量。摘要等独立请求的用量写入 `model_usage` 事件。可以按 `run_id` 汇总实际用量。历史事件可以缺少这些字段。
+每条新写入的 `model_message` 在 `data.model_usage` 记录模型、请求 ID、上下文 Token 估算和可用的结束原因。供应商提供用量时，`usage` 记录输入、输出、推理、总量及可用的缓存用量。摘要等独立请求写入 `model_usage` 事件，即使供应商未返回用量，`response_text` 也会保留内部模型响应正文供诊断。内部响应仅用于日志，重放时不会加入对话。可以按 `run_id` 汇总实际用量。旧历史事件可以缺少这些字段。
 
 用户消息在请求模型前同步落盘，模型消息在分发工具前落盘。批准后，实际工具执行前记录 `tool_started`，返回结果后立即同步记录。每条事件只写增量，不重写全量历史；写入或同步失败立即阻止该实例后续调用，必须退出重开。新建目录权限 `0700`、配置及状态文件 `0600`，已有文件权限不改写。
 

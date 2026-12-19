@@ -132,13 +132,17 @@ type Event struct {
 	Data     EventData `json:"data"`
 }
 
-// ModelUsageData describes a single model response. Usage is omitted when unavailable.
+// ModelUsageData describes a single model response and its diagnostics.
 type ModelUsageData struct {
-	Model                 string        `json:"model"`
-	RequestID             string        `json:"request_id"`
-	ContextTokensEstimate int           `json:"context_tokens_estimate"`
-	Purpose               string        `json:"purpose,omitempty"`
-	Usage                 *aiprot.Usage `json:"usage,omitempty"`
+	Model                 string              `json:"model"`
+	RequestID             string              `json:"request_id"`
+	ContextTokensEstimate int                 `json:"context_tokens_estimate"`
+	Purpose               string              `json:"purpose,omitempty"`
+	Usage                 *aiprot.Usage       `json:"usage,omitempty"`
+	FinishReason          aiprot.FinishReason `json:"finish_reason,omitempty"`
+	// ResponseText records internal or failed calls without adding them to conversation history.
+	ResponseText *string `json:"response_text,omitempty"`
+	Error        string  `json:"error,omitempty"`
 }
 
 type EventData struct {

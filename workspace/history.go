@@ -142,7 +142,9 @@ func (history *history) validate(event protocol.Event) error {
 			return err
 		}
 	case protocol.ModelUsage:
-		if data.ModelUsage == nil || data.ModelUsage.Usage == nil || data.Message != nil || data.ToolCallID != "" || data.StopReason != "" || data.Error != "" {
+		metrics := data.ModelUsage
+		if metrics == nil || (metrics.Usage == nil && metrics.ResponseText == nil && metrics.Error == "" && metrics.FinishReason == "") ||
+			data.Message != nil || data.ToolCallID != "" || data.StopReason != "" || data.Error != "" {
 			return fmt.Errorf("invalid model usage event")
 		}
 	case protocol.ToolStarted:
@@ -175,6 +177,19 @@ func (history *history) validate(event protocol.Event) error {
 		return fmt.Errorf("unknown history event %q", event.Type)
 	}
 	return nil
+}
+
+func historyError(err error) string {
+	var failure *aiprot.Error
+	if errors.As(err, &failure) {
+		// Upstream error messages can include authentication data from the request.
+		message := fmt.Sprintf("model request failed: %s", failure.Code)
+		if failure.CallInfo.StatusCode != 0 {
+			message += fmt.Sprintf(" (HTTP %d)", failure.CallInfo.StatusCode)
+		}
+		return message
+	}
+	return err.Error()
 }
 
 func validateMessage(message aiprot.Message) error {

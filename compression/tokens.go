@@ -14,12 +14,15 @@ func Measure(messages []aiprot.Message, contextWindow int) protocol.ContextUsage
 	return protocol.NewContextUsage(estimateTokens(messages), contextWindow)
 }
 
-// MeasureRequest estimates the messages and tool definitions sent in one call.
+// MeasureRequest estimates messages, tool definitions and the output schema sent in one call.
 func MeasureRequest(request aiprot.ModelRequest) int {
 	tokens := estimateTokens(request.Messages)
 	if len(request.Tools) > 0 {
 		definitions, _ := json.Marshal(request.Tools)
 		tokens += textTokens(string(definitions))
+	}
+	if request.OutputFormat != nil {
+		tokens += textTokens(string(request.OutputFormat.Schema))
 	}
 	return tokens
 }

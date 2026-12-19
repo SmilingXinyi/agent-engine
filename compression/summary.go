@@ -17,14 +17,56 @@ Preserve user goals, decisions and rationale, exact identifiers and important va
 Keep the entire JSON under about 300 words. Omit routine diagnostics, repeated actions, and resolved details that are unnecessary to continue the task.
 Recent excerpts are supplied for relevance only. Recommend how many consecutive recent rounds need their original wording for the next step, within the supplied range.`
 
+const summarySchema = `{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["user_goal", "decisions", "key_facts", "open_items", "agreements", "keep_recent_rounds"],
+  "properties": {
+    "user_goal": {"type": "string"},
+    "decisions": {"type": "string"},
+    "key_facts": {"type": "string"},
+    "open_items": {"type": "string"},
+    "agreements": {"type": "string"},
+    "keep_recent_rounds": {"type": "integer"}
+  }
+}`
+
 type conversationSummary struct {
-	UserGoal         *string `json:"user_goal"`
-	Decisions        *string `json:"decisions"`
-	KeyFacts         *string `json:"key_facts"`
-	OpenItems        *string `json:"open_items"`
-	Agreements       *string `json:"agreements"`
-	KeepRecentRounds *int    `json:"keep_recent_rounds"`
+	UserGoal         *summaryText `json:"user_goal"`
+	Decisions        *summaryText `json:"decisions"`
+	KeyFacts         *summaryText `json:"key_facts"`
+	OpenItems        *summaryText `json:"open_items"`
+	Agreements       *summaryText `json:"agreements"`
+	KeepRecentRounds *int         `json:"keep_recent_rounds"`
 	fallbackExcerpt  string
+}
+
+// Some models ignore the requested schema and return a list for a text field.
+// Preserve each string while keeping the model-visible summary as text.
+type summaryText string
+
+func (text *summaryText) UnmarshalJSON(raw []byte) error {
+	var value any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return err
+	}
+	switch value := value.(type) {
+	case string:
+		*text = summaryText(value)
+	case []any:
+		items := make([]string, len(value))
+		for index, item := range value {
+			stringItem, ok := item.(string)
+			if !ok {
+				return errors.New("summary array contains a non-string value")
+			}
+			items[index] = stringItem
+		}
+		*text = summaryText(strings.Join(items, "\n"))
+	default:
+		return errors.New("summary field must be a string or an array of strings")
+	}
+	return nil
 }
 
 func (summary conversationSummary) message() aiprot.Message {
@@ -44,6 +86,7 @@ func (compressor *Compressor) summarize(ctx context.Context, model string, messa
 		return summary, usage, errors.New("summary model and generator are required")
 	}
 	summaryOptions := compressor.summaryProviderOptions(providerOptions)
+	outputFormat := &aiprot.OutputFormat{Type: aiprot.OutputJSONSchema, Name: "conversation_summary", Strict: true, Schema: json.RawMessage(summarySchema)}
 	window := min(compressor.config.ContextWindow, 16384)
 	if window == 0 {
 		window = 16384
@@ -66,9 +109,13 @@ func (compressor *Compressor) summarize(ctx context.Context, model string, messa
 		}
 		prompt += "\nOlder transcript to summarize:\n"
 		input := []aiprot.Message{system, aiprot.TextMessage(aiprot.RoleUser, prompt)}
-		inputOverhead := 16 + estimateTokens(input)
+		inputOverhead := 16 + MeasureRequest(aiprot.ModelRequest{Messages: input, OutputFormat: outputFormat})
 		available := window - outputLimit - inputOverhead
 		if available <= 0 {
+			if outputFormat != nil {
+				outputFormat = nil
+				continue
+			}
 			if retriedLength {
 				return summary.withHistoryExcerpt(transcript, minKeep, excerptBudget), usage, nil
 			}
@@ -78,11 +125,16 @@ func (compressor *Compressor) summarize(ctx context.Context, model string, messa
 		input[1].Parts[0].Text += chunk
 		response, err := compressor.generate(ctx, aiprot.ModelRequest{
 			Model: model, Messages: input, MaxOutputTokens: &outputLimit,
+			OutputFormat:    outputFormat,
 			Metadata:        map[string]string{protocol.MetadataPurpose: protocol.PurposeSummary},
 			ProviderOptions: summaryOptions,
 		}.Clone())
 		usage.Add(response.Usage)
 		if err != nil {
+			if ctx.Err() == nil && outputFormat != nil && unsupportedSummarySchema(err) {
+				outputFormat = nil
+				continue
+			}
 			return summary, usage, err
 		}
 		if err := ctx.Err(); err != nil {
@@ -105,6 +157,17 @@ func (compressor *Compressor) summarize(ctx context.Context, model string, messa
 		transcript = transcript[len(chunk):]
 	}
 	return summary, usage, nil
+}
+
+func unsupportedSummarySchema(err error) bool {
+	var failure *aiprot.Error
+	if !errors.As(err, &failure) || (failure.Code != aiprot.ErrorUnsupported && failure.CallInfo.StatusCode != 400 && failure.CallInfo.StatusCode != 422) {
+		return false
+	}
+	message := strings.ToLower(failure.Message)
+	return strings.Contains(message, "json_schema") || strings.Contains(message, "json schema") ||
+		strings.Contains(message, "response_format") || strings.Contains(message, "text.format") ||
+		strings.Contains(message, "structured output") || strings.Contains(message, "output format")
 }
 
 func (compressor *Compressor) summaryProviderOptions(providerOptions map[string]any) map[string]any {
@@ -146,7 +209,7 @@ func parseSummary(response aiprot.ModelResponse) (conversationSummary, error) {
 	if summary.UserGoal == nil || summary.Decisions == nil || summary.KeyFacts == nil || summary.OpenItems == nil || summary.Agreements == nil || summary.KeepRecentRounds == nil {
 		return summary, errors.New("summary is missing required fields")
 	}
-	if strings.TrimSpace(*summary.UserGoal+*summary.Decisions+*summary.KeyFacts+*summary.OpenItems+*summary.Agreements) == "" {
+	if strings.TrimSpace(string(*summary.UserGoal+*summary.Decisions+*summary.KeyFacts+*summary.OpenItems+*summary.Agreements)) == "" {
 		return summary, errors.New("summary is empty")
 	}
 	return summary, nil
