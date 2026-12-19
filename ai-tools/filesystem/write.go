@@ -53,7 +53,7 @@ func NewWriteTool(options protocol.FilesystemOptions) (loopprot.Tool, error) {
 			if err := ctx.Err(); err != nil {
 				return aiprot.ToolResult{}, err
 			}
-			if err := root.WriteFile(input.Path, []byte(*input.Content), 0600); err != nil {
+			if err := writeFile(ctx, root, options, input.Path, []byte(*input.Content), info); err != nil {
 				return aiprot.ToolResult{}, err
 			}
 			result, err := json.Marshal(map[string]any{"path": input.Path, "bytes_written": len(*input.Content)})
@@ -63,4 +63,52 @@ func NewWriteTool(options protocol.FilesystemOptions) (loopprot.Tool, error) {
 			return aiprot.TextToolResult(string(result)), nil
 		},
 	}, nil
+}
+
+func writeFile(ctx context.Context, root *os.Root, options protocol.FilesystemOptions, path string, content []byte, info os.FileInfo) (err error) {
+	if len(options.ProtectedDirectories) == 0 {
+		return root.WriteFile(path, content, 0600)
+	}
+	parent, filename, err := openWritableParent(root, options, path)
+	if err != nil {
+		return err
+	}
+	defer parent.Close()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	var file *os.File
+	if info == nil {
+		// Do not follow a dangling or newly substituted final symlink. The
+		// verified parent handle also prevents a parent-link swap on creation.
+		file, err = parent.OpenFile(filename, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	} else {
+		if err := checkWritablePath(root, options, path, info); err != nil {
+			return err
+		}
+		// Open without truncation so a substituted target cannot be mutated
+		// until its identity has been verified against the checked file.
+		file, err = root.OpenFile(path, os.O_WRONLY, 0)
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	if info != nil {
+		opened, err := file.Stat()
+		if err != nil {
+			return err
+		}
+		if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+			return fmt.Errorf("file changed while opening for write")
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := file.Truncate(0); err != nil {
+			return err
+		}
+	}
+	_, err = file.Write(content)
+	return err
 }

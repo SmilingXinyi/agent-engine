@@ -126,6 +126,110 @@ func TestRootBoundaryIncludesSymlinks(t *testing.T) {
 	}
 }
 
+func TestProtectedDirectoriesBlockFileMutations(t *testing.T) {
+	root := t.TempDir()
+	state := filepath.Join(root, ".agents", "state")
+	if err := os.MkdirAll(filepath.Join(state, "nested"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	protectedFile := filepath.Join(state, "history.ndjson")
+	if err := os.WriteFile(protectedFile, []byte("old\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "note"), []byte("old\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	options := protocol.FilesystemOptions{Root: root, ProtectedDirectories: []string{".agents/state"}}
+	tools := newTools(t, options)
+	write := tools[protocol.WriteFile]
+	patch := newPatchTool(t, options)
+	writeArgs := func(path string) json.RawMessage {
+		arguments, _ := json.Marshal(map[string]string{"path": path, "content": "new\n"})
+		return arguments
+	}
+	const diff = "@@ -1 +1 @@\n-old\n+new\n"
+	assertProtected := func(t *testing.T, path string) {
+		t.Helper()
+		if _, err := write.Execute(t.Context(), writeArgs(path)); err == nil || !strings.Contains(err.Error(), "protected directory") {
+			t.Fatalf("write to %q was not blocked by protection: %v", path, err)
+		}
+		if _, err := patch.Execute(t.Context(), patchArguments(path, diff)); err == nil {
+			t.Fatalf("patch to %q was not blocked", path)
+		}
+		actual, err := os.ReadFile(protectedFile)
+		if err != nil || string(actual) != "old\n" {
+			t.Fatalf("protected file changed: %q, %v", actual, err)
+		}
+	}
+	assertProtected(t, ".agents/state/history.ndjson")
+	assertProtected(t, ".agents/state/created.txt")
+	if _, err := os.Stat(filepath.Join(state, "created.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("new file created inside protected directory: %v", err)
+	}
+	t.Run("case-insensitive filesystem", func(t *testing.T) {
+		path := ".AGENTS/STATE/history.ndjson"
+		if _, err := os.Stat(filepath.Join(root, path)); errors.Is(err, os.ErrNotExist) {
+			t.Skip("filesystem is case-sensitive")
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		assertProtected(t, path)
+	})
+	t.Run("symbolic links", func(t *testing.T) {
+		for _, link := range []struct{ name, target string }{
+			{"state-alias", ".agents/state"},
+			{"nested-alias", ".agents/state/nested"},
+			{"file-alias", ".agents/state/history.ndjson"},
+			{"new-alias", ".agents/state/new.txt"},
+			{"note-alias", "note"},
+			{"real-alias", "real/nested"},
+		} {
+			if err := os.Symlink(link.target, filepath.Join(root, link.name)); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+		}
+		assertProtected(t, "state-alias/history.ndjson")
+		assertProtected(t, "nested-alias/../history.ndjson")
+		assertProtected(t, "file-alias")
+		if _, err := write.Execute(t.Context(), writeArgs("new-alias")); err == nil {
+			t.Fatal("dangling symlink was followed")
+		}
+		if _, err := os.Stat(filepath.Join(state, "new.txt")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("new file created through dangling symlink: %v", err)
+		}
+		if _, err := write.Execute(t.Context(), writeArgs("note-alias")); err != nil {
+			t.Fatalf("ordinary final symlink was rejected: %v", err)
+		}
+		if info, err := os.Lstat(filepath.Join(root, "note-alias")); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Fatal("ordinary symlink was replaced")
+		}
+		if err := os.MkdirAll(filepath.Join(root, "real", "nested"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "real", "note"), []byte("old\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := patch.Execute(t.Context(), patchArguments("real-alias/../note", diff)); err != nil {
+			t.Fatalf("ordinary parent symlink traversal was rejected: %v", err)
+		}
+		if actual, err := os.ReadFile(filepath.Join(root, "real", "note")); err != nil || string(actual) != "new\n" {
+			t.Fatalf("patch used the wrong directory: %q, %v", actual, err)
+		}
+	})
+	if _, err := write.Execute(t.Context(), writeArgs("note")); err != nil {
+		t.Fatal(err)
+	}
+	if actual, err := os.ReadFile(filepath.Join(root, "note")); err != nil || string(actual) != "new\n" {
+		t.Fatalf("ordinary write failed: %q, %v", actual, err)
+	}
+	if result, err := tools[protocol.ReadFile].Execute(t.Context(), json.RawMessage(`{"path":".agents/state/history.ndjson"}`)); err != nil || result.Text() != "old\n" {
+		t.Fatalf("protected directory read was rejected: %v", err)
+	}
+	if _, err := tools[protocol.ListDirectory].Execute(t.Context(), json.RawMessage(`{"path":".agents/state"}`)); err != nil {
+		t.Fatalf("protected directory listing was rejected: %v", err)
+	}
+}
+
 func TestLimitsAndInvalidArgumentsDoNotOverwriteFiles(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "note"), []byte("keep"), 0600); err != nil {

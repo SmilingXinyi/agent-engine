@@ -277,6 +277,7 @@ func buildTools(root string, content []byte, askUser toolsprot.AskUserFunc) ([]l
 	if config.BuiltinTools == nil {
 		return nil, fmt.Errorf("expected a builtinTools mapping")
 	}
+	config.Filesystem.ProtectedDirectories = []string{filepath.Join(".agents", "state")}
 	for _, name := range config.EnabledNames() {
 		switch name {
 		case toolsprot.Shell:

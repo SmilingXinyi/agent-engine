@@ -32,6 +32,14 @@ const (
 	StopError    StopReason = "error"
 )
 
+// ModelFinishError identifies an abnormal model termination before tool dispatch.
+// The partial model response remains available in Result.LastResponse.
+type ModelFinishError struct {
+	Reason    aiprot.FinishReason
+	Step      int
+	RequestID string
+}
+
 // Tool pairs a model-visible definition with its required executor.
 type Tool struct {
 	Definition aiprot.ToolDefinition

@@ -61,11 +61,7 @@ func NewPatchTool(options protocol.FilesystemOptions) (loopprot.Tool, error) {
 			defer root.Close()
 			// Pin the actual parent directory so a symlink in the parent path cannot
 			// redirect temporary-file creation and commit to different directories.
-			parentPath, filename := filepath.Split(input.Path)
-			if parentPath == "" {
-				parentPath = "."
-			}
-			parent, err := root.OpenRoot(parentPath)
+			parent, filename, err := openWritableParent(root, options, input.Path)
 			if err != nil {
 				return aiprot.ToolResult{}, err
 			}

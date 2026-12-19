@@ -60,7 +60,7 @@ func main() {
 
 `Request.Options` 使用 `ai-tool-loop/protocol.RunOptions`。`Options.MaxSteps` 是普通模型请求次数上限，包含最终回复，默认 `10`。`Options.MaxHistoryRounds` 默认是 `10`，用于限制模型请求包含的完整轮数。显式设置 `Options.Compression` 后，轮数上限作为摘要触发条件，还可配置 token 阈值、工具结果裁剪和近期轮次保留策略。[压缩配置](../compression/README_cn.md)
 
-达到 MaxSteps 上限仍有工具调用时返回 `StopMaxSteps` 和 nil error，该轮工具不执行。没有工具调用时为 `StopNatural`，它不代表业务任务必然成功。工具执行错误及 panic 作为 `IsError` 结果回传模型；非法工具调用参数、context 取消、模型请求错误及生命周期 Hook 错误会返回 `StopError` 和部分执行记录。
+达到 MaxSteps 上限仍有工具调用时返回 `StopMaxSteps` 和 nil error，该轮工具不执行。模型正常结束且没有工具调用时为 `StopNatural`，它不代表业务任务必然成功。工具执行错误及 panic 作为 `IsError` 结果回传模型；模型输出截断或过滤、非法工具调用参数、context 取消、模型请求错误及生命周期 Hook 错误会返回 `StopError` 和部分执行记录。
 
 `Options.Hooks` 支持运行、每步及工具的开始/结束回调；返回错误可停止循环。回调接收独立数据快照。详见 [`ai-tool-loop`](../ai-tool-loop/README_cn.md)。原 `Request.MaxSteps`、`agent/protocol.Tool` 和 SDK 响应返回契约已移除，无兼容别名。
 

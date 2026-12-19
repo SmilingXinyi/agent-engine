@@ -59,7 +59,7 @@ The default `ApprovalWrites` policy automatically permits only local `read_file`
 
 Guardian makes a separate tool-free request to the workspace model with the current turn’s user instructions, applied steering and proposed action. It requires explicit authority for destructive effects. Review responses stay out of the conversation and reported usage is recorded separately as `guardian`. Review errors, malformed verdicts or a 30-second review timeout fall back to manual confirmation. Turn cancellation stops execution. The model must support JSON Schema output. Denial becomes a tool error for the model. A missing confirmation callback denies protected calls.
 
-File tools enforce their existing root boundary. Shell and MCP retain the process's permissions and environment; a working directory is not a sandbox. Workspace separation isolates configuration and context, not the operating system.
+File tools enforce their root boundary. Workspace also prevents built-in `write_file` and `apply_patch` from modifying `.agents/state/`, including through symbolic links, under every approval mode. Reads, directory listing and ordinary project configuration edits remain available. Shell and MCP retain the process's permissions and environment. The file protection assumes stable directories and does not isolate hard links, mount aliases or external writers with equal permissions.
 
 ## Subagents
 

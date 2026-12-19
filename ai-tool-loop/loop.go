@@ -256,12 +256,20 @@ func (loop *Loop) step(ctx context.Context, request protocol.Request, messages [
 	if callErr != nil || ctx.Err() != nil {
 		return true, errors.Join(callErr, ctx.Err())
 	}
-	if len(response.Message.Parts) == 0 {
-		return true, errors.New("model response has no content parts")
-	}
 	calls, err := toolCalls(response.Message)
 	if err != nil {
 		return true, fmt.Errorf("validate tool calls: step=%d request=%s finish_reason=%s: %w", step, requestID, response.FinishReason, err)
+	}
+	// A complete HTTP response can still contain a truncated or filtered answer.
+	// Even syntactically valid tool arguments must not run after an abnormal stop.
+	switch response.FinishReason {
+	case "", aiprot.FinishStop, aiprot.FinishToolCalls:
+		// Keep compatibility with providers that omit the finish reason.
+	default:
+		return true, &protocol.ModelFinishError{Reason: response.FinishReason, Step: step, RequestID: requestID}
+	}
+	if len(response.Message.Parts) == 0 {
+		return true, errors.New("model response has no content parts")
 	}
 	if len(calls) == 0 {
 		result.StopReason = protocol.StopNatural

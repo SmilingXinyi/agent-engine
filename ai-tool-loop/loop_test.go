@@ -259,6 +259,45 @@ func TestInvalidToolArgumentsIncludeRawInputAndModelFinishReason(t *testing.T) {
 	}
 }
 
+func TestAbnormalModelFinishNeverDispatchesTools(t *testing.T) {
+	for _, reason := range []aiprot.FinishReason{aiprot.FinishLength, aiprot.FinishContentFilter, aiprot.FinishError, aiprot.FinishOther, "unknown"} {
+		for _, hasTools := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/tools=%t", reason, hasTools), func(t *testing.T) {
+				response := textResponse("partial response")
+				if hasTools {
+					response.Message.Parts = append(response.Message.Parts, toolResponse(call("write")).Message.Parts...)
+				}
+				response.FinishReason = reason
+				response.Complete = true
+				response.Usage = aiprot.Usage{TotalTokens: 17}
+				request := initialRequest()
+				request.Tools = []protocol.Tool{{Definition: aiprot.ToolDefinition{Name: "write"}, Execute: func(context.Context, json.RawMessage) (aiprot.ToolResult, error) {
+					t.Fatal("abnormal response dispatched a tool")
+					return aiprot.ToolResult{}, nil
+				}}}
+				request.Options.ConfirmTool = func(context.Context, protocol.ToolConfirmationInfo) (protocol.ToolConfirmationDecision, error) {
+					t.Fatal("abnormal response requested approval")
+					return protocol.ToolConfirmationDecision{}, nil
+				}
+				request.Options.Hooks.OnToolStart = func(context.Context, protocol.ToolStartInfo) error {
+					t.Fatal("abnormal response triggered a tool start hook")
+					return nil
+				}
+				provider := scriptedProvider{generate: func(context.Context, aiprot.ModelRequest) (aiprot.ModelResponse, error) { return response, nil }}
+				result, err := loop.New(ai.NewClient(provider, aiprot.Hooks{})).Run(t.Context(), request)
+				var finishErr *protocol.ModelFinishError
+				if !errors.As(err, &finishErr) || finishErr.Reason != reason || finishErr.Step != 1 || finishErr.RequestID != result.Steps[0].RequestID {
+					t.Fatalf("unexpected model finish error: %v", err)
+				}
+				if result.StopReason != protocol.StopError || len(result.ToolCalls) != 0 || len(result.Steps) != 1 ||
+					!reflect.DeepEqual(result.LastResponse, response) || result.Usage.TotalTokens != 17 {
+					t.Fatalf("partial model response was lost: %+v", result)
+				}
+			})
+		}
+	}
+}
+
 func TestMaxStepsStopsBeforeLastToolBatch(t *testing.T) {
 	for _, limit := range []int{0, 1, 2} {
 		request := initialRequest()

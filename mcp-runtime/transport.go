@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -32,7 +33,8 @@ func buildTransport(server protocol.ServerConfig) sdk.Transport {
 			for name, value := range server.Headers {
 				headers.Set(name, value)
 			}
-			clone.Transport = &headerTransport{base: base, headers: headers}
+			endpoint, _ := url.Parse(server.URL) // Start has already validated the URL.
+			clone.Transport = &headerTransport{base: base, headers: headers, endpoint: endpoint}
 			client = &clone
 		}
 		if server.Type == "sse" {
@@ -127,14 +129,41 @@ func (input *commandInput) Close() error {
 }
 
 type headerTransport struct {
-	base    http.RoundTripper
-	headers http.Header
+	base     http.RoundTripper
+	headers  http.Header
+	endpoint *url.URL
 }
 
 func (transport *headerTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	// Check every request, including HTTP redirects and session endpoints
+	// announced by a legacy SSE server, before adding configured credentials.
+	if !sameHTTPOrigin(transport.endpoint, request.URL) {
+		return nil, errors.New("MCP request to a different origin is blocked when configured headers are present")
+	}
 	clone := request.Clone(request.Context())
 	for name, values := range transport.headers {
 		clone.Header[name] = append([]string(nil), values...)
 	}
 	return transport.base.RoundTrip(clone)
+}
+
+func sameHTTPOrigin(endpoint, target *url.URL) bool {
+	return endpoint != nil && target != nil &&
+		strings.EqualFold(endpoint.Scheme, target.Scheme) &&
+		strings.EqualFold(endpoint.Hostname(), target.Hostname()) &&
+		effectiveHTTPPort(endpoint) == effectiveHTTPPort(target)
+}
+
+func effectiveHTTPPort(endpoint *url.URL) string {
+	if port := endpoint.Port(); port != "" {
+		return port
+	}
+	switch strings.ToLower(endpoint.Scheme) {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	default:
+		return ""
+	}
 }

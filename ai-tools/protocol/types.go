@@ -42,6 +42,9 @@ type FilesystemOptions struct {
 	MaxWriteBytes int    `json:"maxWriteBytes,omitempty"`
 	MaxPatchBytes int    `json:"maxPatchBytes,omitempty"`
 	MaxEntries    int    `json:"maxEntries,omitempty"`
+	// ProtectedDirectories are root-relative directories that write_file and
+	// apply_patch may not modify. Only the embedding application sets this rule.
+	ProtectedDirectories []string `json:"-"`
 }
 
 // ShellOptions controls command execution. Dir is an initial working directory,

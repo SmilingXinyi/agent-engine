@@ -100,6 +100,101 @@ func TestInterruptedReplayDistinguishesUnknownAndNotExecuted(t *testing.T) {
 	}
 }
 
+func TestTruncatedModelToolBatchIsRecoveredWithoutExecution(t *testing.T) {
+	root := newProject(t)
+	writeFile(t, filepath.Join(root, ".agents/tools.yaml"), []byte(`{"builtinTools":{"write_file":{}}}`))
+	modelCalls := 0
+	options := protocol.OpenOptions{
+		Provider: fakeProvider(func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+			modelCalls++
+			if modelCalls == 1 {
+				response := calls(aiprot.ToolCall{ID: "write", Name: "write_file", Arguments: json.RawMessage(`{"path":"unexpected.txt","content":"side effect"}`)})
+				response.FinishReason = aiprot.FinishLength
+				return response, nil
+			}
+			if err := (agentprot.Request{Model: "test", History: request.Messages}).Validate(); err != nil {
+				t.Fatal(err)
+			}
+			return answer("continued"), nil
+		}),
+		ConfirmTool: func(context.Context, loopprot.ToolConfirmationInfo) (loopprot.ToolConfirmationDecision, error) {
+			t.Fatal("truncated model response requested approval")
+			return loopprot.ToolConfirmationDecision{}, nil
+		},
+	}
+	instance := openTest(t, root, options)
+	result, err := instance.Execute(t.Context(), "write a file")
+	var finishErr *loopprot.ModelFinishError
+	if !errors.As(err, &finishErr) || result.StopReason != loopprot.StopError || len(result.ToolCalls) != 0 {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "unexpected.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("truncated response produced a file: %v", err)
+	}
+	for _, event := range events(t, root) {
+		if event.Type == protocol.ToolStarted {
+			t.Fatal("truncated response recorded execution")
+		}
+	}
+	history := instance.History()
+	if len(history) != 3 || len(history[2].ToolResults()) != 1 || !strings.Contains(history[2].ToolResults()[0].Text(), "not executed") {
+		t.Fatalf("unexpected recovered history: %+v", history)
+	}
+	if err := instance.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened := openTest(t, root, options)
+	if _, err := reopened.Execute(t.Context(), "continue"); err != nil || modelCalls != 2 {
+		t.Fatalf("reopened workspace failed to continue: calls=%d err=%v", modelCalls, err)
+	}
+}
+
+func TestWorkspaceProtectsStateEvenWithoutApproval(t *testing.T) {
+	root := newProject(t)
+	writeFile(t, filepath.Join(root, ".agents/tools.yaml"), []byte(`{"builtinTools":{"write_file":{},"apply_patch":{}}}`))
+	protectedFile := filepath.Join(root, ".agents/state/protected.txt")
+	writeFile(t, protectedFile, []byte("old\n"))
+	writeFile(t, filepath.Join(root, "note.txt"), []byte("old\n"))
+	modelCalls := 0
+	instance := openTest(t, root, protocol.OpenOptions{
+		Approval: protocol.ApprovalAll,
+		Provider: fakeProvider(func(context.Context, aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+			modelCalls++
+			if modelCalls == 1 {
+				return calls(
+					aiprot.ToolCall{ID: "history", Name: "write_file", Arguments: json.RawMessage(`{"path":".agents/state/history.ndjson","content":"corrupt"}`)},
+					aiprot.ToolCall{ID: "protected", Name: "apply_patch", Arguments: json.RawMessage(`{"path":".agents/state/protected.txt","patch":"@@ -1 +1 @@\n-old\n+new\n"}`)},
+					aiprot.ToolCall{ID: "config", Name: "write_file", Arguments: json.RawMessage(`{"path":".agents/prompt.md","content":"project instructions"}`)},
+					aiprot.ToolCall{ID: "note", Name: "apply_patch", Arguments: json.RawMessage(`{"path":"note.txt","patch":"@@ -1 +1 @@\n-old\n+new\n"}`)},
+				), nil
+			}
+			return answer("done"), nil
+		}),
+	})
+	result, err := instance.Execute(t.Context(), "try file modifications")
+	if err != nil || result.StopReason != loopprot.StopNatural || len(result.ToolCalls) != 4 {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+	for index, call := range result.ToolCalls {
+		if call.Result.IsError != (index < 2) || (index < 2 && !strings.Contains(call.Result.Text(), "protected directory")) {
+			t.Fatalf("unexpected result for %q: %+v", call.Call.ID, call.Result)
+		}
+	}
+	for path, want := range map[string]string{protectedFile: "old\n", filepath.Join(root, ".agents/prompt.md"): "project instructions", filepath.Join(root, "note.txt"): "new\n"} {
+		if content, err := os.ReadFile(path); err != nil || string(content) != want {
+			t.Fatalf("file %q: got %q, want %q, err=%v", path, content, want, err)
+		}
+	}
+	if err := instance.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Reopening also verifies that the attempted overwrite did not corrupt the journal.
+	reopened := openTest(t, root, protocol.OpenOptions{})
+	if len(reopened.History()) != 7 {
+		t.Fatalf("journal lost messages: %+v", reopened.History())
+	}
+}
+
 func TestTruncatedTailAndCorruptRecords(t *testing.T) {
 	root := newProject(t)
 	instance := openTest(t, root, protocol.OpenOptions{})

@@ -130,6 +130,8 @@ config := mcpprot.Config{Servers: map[string]mcpprot.ServerConfig{
 
 SSE 使用官方 SDK 的 `SSEClientTransport`，先建立 GET 事件流，再向服务返回的会话地址 POST 消息；与 Streamable HTTP 共用 `headers` 和 `HTTPClient` 配置。不会根据 URL 路径猜测协议，也不会自动切换协议。未知 `type`、`stdio` 搭配 `url`、`http` / `sse` 搭配 `command` 都会在连接前报错。
 
+配置 `headers` 时，请求来源必须与配置的 `url` 具有相同的 scheme、主机名和有效端口。HTTP 重定向和 SSE 会话 POST 都执行该检查，跨来源请求（包括 HTTPS 降级）会在发送前被拒绝。同源路径重定向仍遵循调用方 HTTPClient 的重定向策略。
+
 读取文件后，直接把配置传给 Runtime：
 
 ```go

@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
@@ -34,6 +35,12 @@ func prepareOptions(options protocol.FilesystemOptions) (protocol.FilesystemOpti
 	if options.MaxEntries == 0 {
 		options.MaxEntries = protocol.DefaultMaxEntries
 	}
+	options.ProtectedDirectories = slices.Clone(options.ProtectedDirectories)
+	for _, directory := range options.ProtectedDirectories {
+		if strings.TrimSpace(directory) == "" || !filepath.IsLocal(directory) {
+			return options, fmt.Errorf("protected directory must be a non-empty relative path inside the filesystem root")
+		}
+	}
 	rootPath, err := filepath.Abs(options.Root)
 	if err != nil {
 		return options, err
@@ -60,4 +67,78 @@ func openRoot(ctx context.Context, options protocol.FilesystemOptions, path stri
 	// os.Root enforces containment while opening paths, including symlinks;
 	// string prefix checks or EvalSymlinks alone cannot enforce this boundary.
 	return os.OpenRoot(options.Root)
+}
+
+// openWritableParent pins the actual directory used for mutations. Keep the
+// original spelling of the parent path so symlinks followed by .. retain their
+// filesystem traversal semantics.
+func openWritableParent(root *os.Root, options protocol.FilesystemOptions, path string) (*os.Root, string, error) {
+	parentPath, filename := filepath.Split(path)
+	if parentPath == "" {
+		parentPath = "."
+	}
+	parent, err := root.OpenRoot(parentPath)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(options.ProtectedDirectories) != 0 {
+		info, err := parent.Stat(".")
+		if err == nil {
+			err = checkWritablePath(root, options, parentPath, info)
+		}
+		if err != nil {
+			parent.Close()
+			return nil, "", err
+		}
+	}
+	return parent, filename, nil
+}
+
+// checkWritablePath compares filesystem identities, including resolved
+// ancestors, to catch directory aliases and case-insensitive path spellings.
+// The actual mutation must still use os.Root and a verified file or directory
+// handle. Like the root boundary, this assumes unrelated writers do not move
+// the directories or use hard links or mount aliases to bypass the policy.
+func checkWritablePath(root *os.Root, options protocol.FilesystemOptions, path string, expected os.FileInfo) error {
+	// filepath.Join would collapse .. before following preceding symlinks.
+	resolved, err := filepath.EvalSymlinks(options.Root + string(os.PathSeparator) + path)
+	if err != nil {
+		return fmt.Errorf("resolve file modification target: %w", err)
+	}
+	resolved, err = filepath.Rel(options.Root, resolved)
+	if err != nil || !filepath.IsLocal(resolved) {
+		return fmt.Errorf("resolved file modification target is outside the filesystem root")
+	}
+	actual, err := root.Stat(resolved)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(expected, actual) {
+		return fmt.Errorf("file modification target changed while resolving path")
+	}
+	if !actual.IsDir() {
+		resolved = filepath.Dir(resolved)
+	}
+	for _, directory := range options.ProtectedDirectories {
+		protected, err := root.Stat(directory)
+		if err != nil {
+			return fmt.Errorf("inspect protected directory %q: %w", directory, err)
+		}
+		if !protected.IsDir() {
+			return fmt.Errorf("protected path %q is not a directory", directory)
+		}
+		for ancestor := resolved; ; ancestor = filepath.Dir(ancestor) {
+			info, err := root.Stat(ancestor)
+			if err != nil {
+				return err
+			}
+			if os.SameFile(protected, info) {
+				return fmt.Errorf("file modification is not allowed in protected directory %q", directory)
+			}
+			if filepath.Dir(ancestor) == ancestor {
+				break
+			}
+		}
+	}
+	return nil
 }

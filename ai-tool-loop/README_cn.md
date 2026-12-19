@@ -49,11 +49,13 @@ fmt.Println(result.StopReason, result.Usage.TotalTokens, err)
 
 | StopReason | 行为 |
 | --- | --- |
-| `StopNatural` | 模型没有工具调用，error 为 nil；不代表业务任务一定完成 |
+| `StopNatural` | 模型正常结束且没有工具调用，error 为 nil；不代表业务任务一定完成 |
 | `StopMaxSteps` | 达到模型调用上限，该轮工具不执行，error 为 nil |
 | `StopError` | 模型、协议校验、确认回调、Hook 或 context 错误，或配置为拒绝即终止，返回部分执行记录及 error |
 
 完整工具批次中的 ID、名称、重复 ID 和 JSON object 参数在任何工具执行前校验。未知工具、普通执行错误及工具 panic 会作为 `IsError` 结果回填模型。循环在各执行边界检查 context，取消后停止后续工具和模型调用。
+
+工具批次校验通过后，循环根据模型的 `finish_reason` 判断是否继续。输出截断（`length`）、内容过滤（`content_filter`）、模型失败（`error`）及其他非正常终止原因返回 `StopError` 和可通过 `errors.As` 识别的 `*protocol.ModelFinishError`。保留已有响应及用量，此轮不会触发工具确认、工具执行或 ToolStart Hook。兼容未提供 `finish_reason` 的 Provider。
 
 模型返回的工具参数不是 JSON object 时，错误包含工具名、调用 ID、带引号转义的原始参数及 JSON 解码错误；工具调用校验错误还会附带 step、request ID 和模型的 `finish_reason`。校验发生在该轮工具执行之前，因此这类调用不会触发 ToolStart Hook，可通过 SDK 的 OnResponse Hook 记录原始模型调用。
 

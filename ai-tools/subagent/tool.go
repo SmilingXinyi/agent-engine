@@ -84,7 +84,11 @@ func runResult(ctx context.Context, run loopprot.Result, err error) aiprot.ToolR
 		return toolResult("timeout", "The subagent reached its deadline.")
 	}
 	if err != nil {
-		return toolResult("failed", "The subagent failed during execution.")
+		var finishErr *loopprot.ModelFinishError
+		if !errors.As(err, &finishErr) || (finishErr.Reason != aiprot.FinishLength &&
+			finishErr.Reason != aiprot.FinishContentFilter && finishErr.Reason != aiprot.FinishError) {
+			return toolResult("failed", "The subagent failed during execution.")
+		}
 	}
 	if run.StopReason == loopprot.StopMaxSteps {
 		return toolResult("max_steps", "The subagent reached its model step limit.")

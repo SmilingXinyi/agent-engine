@@ -10,6 +10,10 @@ import (
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 )
 
+func (failure *ModelFinishError) Error() string {
+	return fmt.Sprintf("model response ended abnormally: step=%d request=%s finish_reason=%s", failure.Step, failure.RequestID, failure.Reason)
+}
+
 func (denied *ToolDeniedError) Error() string {
 	message := fmt.Sprintf("tool %q execution denied (call_id=%q)", denied.ToolName, denied.ToolCallID)
 	if denied.Reason != "" {
