@@ -64,6 +64,7 @@ When a tool result exceeds the context window, choose `1. Yes` to summarize and 
 | --- | --- |
 | `/help` | Show commands and shortcuts |
 | `/history` | Show full message JSON since the last reset |
+| `/compress` | Summarize saved context immediately, retaining the audit history |
 | `/reset` | Confirm a fresh context and retain the audit log |
 | `/model [model-id]` | Select the chat model for subsequent turns |
 | `/loop [single\|dual]` | Show or change the mode for subsequent turns |

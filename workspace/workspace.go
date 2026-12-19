@@ -40,6 +40,7 @@ type Workspace struct {
 	readOnly        map[string]bool
 	subagents       map[string]bool
 	agent           *agent.Agent
+	client          *ai.Client
 	guardian        *ai.Client
 	riskFields      map[string]string
 	turnPrompts     []string
@@ -259,6 +260,7 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 		}},
 	})
 	workspace.agent = agent.New(client)
+	workspace.client = client
 	workspace.guardian = client
 	return workspace, nil
 }

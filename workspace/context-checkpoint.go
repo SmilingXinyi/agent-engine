@@ -76,6 +76,10 @@ func (workspace *Workspace) modelHistory() []aiprot.Message {
 }
 
 func (workspace *Workspace) saveContextCheckpoint(runID string, messages []aiprot.Message) error {
+	return workspace.saveCheckpoint(workspace.history.sequence, runID, messages)
+}
+
+func (workspace *Workspace) saveCheckpoint(sequence uint64, runID string, messages []aiprot.Message) error {
 	if !slices.ContainsFunc(messages, compressionprot.IsCompactedMessage) {
 		return nil
 	}
@@ -83,7 +87,7 @@ func (workspace *Workspace) saveContextCheckpoint(runID string, messages []aipro
 	// each run from the current workspace configuration.
 	messages = messages[1:]
 	checkpoint := &contextCheckpoint{
-		Version: contextCheckpointVersion, Sequence: workspace.history.sequence,
+		Version: contextCheckpointVersion, Sequence: sequence,
 		RunID: runID, Messages: make([]aiprot.Message, len(messages)),
 	}
 	for index, message := range messages {

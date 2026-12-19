@@ -223,6 +223,26 @@ func TestChatRejectsDuplicateConfigSkill(t *testing.T) {
 	}
 }
 
+func TestChatCompressCommand(t *testing.T) {
+	root := project(t)
+	summaries := 0
+	options := protocol.OpenOptions{Provider: cliProvider(func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+		if request.Metadata["compression_purpose"] == "conversation_summary" {
+			summaries++
+			return aiprot.ModelResponse{Message: aiprot.TextMessage(aiprot.RoleAssistant, `{"user_goal":"work","decisions":"","key_facts":"","open_items":"","agreements":"","keep_recent_rounds":0}`), Complete: true}, nil
+		}
+		return aiprot.ModelResponse{Message: aiprot.TextMessage(aiprot.RoleAssistant, "done"), Complete: true}, nil
+	})}
+	var output bytes.Buffer
+	input := io.NopCloser(strings.NewReader("/help\n/compress\nwork\n/compress\n/exit\n"))
+	if err := chat(t.Context(), root, options, input, &lockedWriter{writer: &output}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if summaries != 1 || !strings.Contains(output.String(), "/compress") || !strings.Contains(output.String(), "Context compressed") {
+		t.Fatalf("summaries=%d output=%s", summaries, output.String())
+	}
+}
+
 func TestChatConfirmationHistoryAndReset(t *testing.T) {
 	root := project(t)
 	requests := 0

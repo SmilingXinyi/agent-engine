@@ -64,6 +64,7 @@ agent-engine chat
 | --- | --- |
 | `/help` | 查看对话命令和按键 |
 | `/history` | 查看最近一次重置后的完整消息 JSON |
+| `/compress` | 立即压缩已保存的上下文，保留审计历史 |
 | `/reset` | 经确认后开启新上下文，保留审计历史 |
 | `/model [model-id]` | 选择后续对话使用的模型 |
 | `/loop [single\|dual]` | 查看或更改下一轮使用的模式 |

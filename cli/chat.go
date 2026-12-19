@@ -151,7 +151,7 @@ func (turns *chatTurns) readPrompt(ctx context.Context, instance *workspace.Work
 		case "/exit":
 			return turnPrompt{}, io.EOF
 		case "/help":
-			fmt.Fprintln(turns.output, "/help show commands · /history show JSON · /reset clear context · /exit close workspace")
+			fmt.Fprintln(turns.output, "/help show commands · /history show JSON · /compress summarize context · /reset clear context · /exit close workspace")
 			fmt.Fprintln(turns.output, "/model [model-id] select the model for subsequent turns")
 			fmt.Fprintln(turns.output, "Ask in chat to configure this workspace, add an MCP server, or install a skill. Reopen to load changes.")
 			fmt.Fprintln(turns.output, "/loop [single|dual] set next turn mode · /queue show queue · /queue resume continue queue · /steer retry resend unapplied steering")
@@ -176,6 +176,16 @@ func (turns *chatTurns) readPrompt(ctx context.Context, instance *workspace.Work
 				return turnPrompt{}, err
 			}
 			fmt.Fprintln(turns.output, string(content))
+		case "/compress":
+			fmt.Fprintln(turns.output, "Compressing context…")
+			report, err := instance.Compress(ctx, turns.model)
+			if err != nil {
+				fmt.Fprintf(turns.output, "Context compression failed: %v\n", err)
+			} else if report.SummarizedRounds == 0 {
+				fmt.Fprintln(turns.output, "No context rounds to compress.")
+			} else {
+				fmt.Fprintf(turns.output, "Context compressed · %d rounds · ~%d → ~%d tokens\n", report.SummarizedRounds, report.Before.Tokens, report.After.Tokens)
+			}
 		case "/reset":
 			fmt.Fprintln(turns.output, "Reset current context (audit history is retained)?")
 			reply, err := readIdle(ctx, prompts, signals, "Reset [y/N]: ", false)
