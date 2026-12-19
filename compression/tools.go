@@ -137,11 +137,10 @@ func (compressor *Compressor) summarizeToolResult(ctx context.Context, request p
 		toolText = excerptNotice + toolExcerpt(toolText, inputLimit-textTokens(excerptNotice))
 	}
 	input[1].Parts[0].Text += toolText
-	response, err := compressor.generate(ctx, aiprot.ModelRequest{
-		Model: model, Messages: input, MaxOutputTokens: &outputLimit,
-		Metadata:        map[string]string{protocol.MetadataPurpose: protocol.PurposeToolResultSummary},
-		ProviderOptions: compressor.summaryProviderOptions(request.ProviderOptions),
-	}.Clone())
+	summaryRequest := compressor.summaryRequest(model, protocol.PurposeToolResultSummary, request.ProviderOptions)
+	summaryRequest.Messages, summaryRequest.MaxOutputTokens = input, &outputLimit
+	summaryRequest.Metadata[protocol.MetadataToolCallID] = source.result.ToolCallID
+	response, err := compressor.generate(ctx, summaryRequest.Clone())
 	if err != nil {
 		return "", response.Usage, err
 	}

@@ -23,6 +23,7 @@ import (
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
 	cliprot "github.com/SmilingXinyi/agent-engine/cli/protocol"
+	compressionprot "github.com/SmilingXinyi/agent-engine/compression/protocol"
 	"github.com/SmilingXinyi/agent-engine/workspace"
 	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
@@ -47,6 +48,48 @@ func project(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return root
+}
+
+func TestDisplaySeparatesCompressionUsage(t *testing.T) {
+	var output bytes.Buffer
+	display := runDisplay{output: &output}
+	var options protocol.OpenOptions
+	display.attach(&options)
+	respond := func(purpose string, input int, elapsed time.Duration) {
+		t.Helper()
+		info := protocol.ModelResponseInfo{ResponseInfo: aiprot.ResponseInfo{
+			Request: aiprot.ModelRequest{
+				Metadata: map[string]string{compressionprot.MetadataPurpose: purpose},
+				Messages: []aiprot.Message{aiprot.TextMessage(aiprot.RoleUser, "question")},
+			},
+			Response: aiprot.ModelResponse{
+				Message: aiprot.TextMessage(aiprot.RoleAssistant, "response "+purpose),
+				Usage:   aiprot.Usage{InputTokens: input, OutputTokens: 2, ReasoningTokens: 1, TotalTokens: input + 2},
+			},
+			Duration: elapsed,
+		}}
+		if err := options.OnModelResponse(t.Context(), info); err != nil {
+			t.Fatal(err)
+		}
+	}
+	respond(compressionprot.PurposeSummary, 100, time.Second)
+	respond("", 10, 3*time.Second)
+	respond(compressionprot.PurposeToolResultSummary, 200, time.Second)
+	display.finish(loopprot.Result{}, nil, 5*time.Second)
+	got := output.String()
+	if !strings.Contains(got, "model 3s · tools") || !strings.Contains(got, "[tokens] context estimate") ||
+		!strings.Contains(got, "provider input 10 · output 2 · reasoning 1 · total 12\n") ||
+		!strings.Contains(got, "[compression] calls 2 · model 2s · provider input 300 · output 4 · reasoning 2 · total 304\n") ||
+		strings.Contains(got, "_summary") {
+		t.Fatalf("mixed summary and ordinary output: %s", got)
+	}
+	output.Reset()
+	display.reset()
+	respond(compressionprot.PurposeSummary, 25, time.Second)
+	display.finish(loopprot.Result{}, errors.New("summary failed"), time.Second)
+	if strings.Contains(output.String(), "[tokens]") || !strings.Contains(output.String(), "[compression] calls 1 · model 1s · provider input 25") {
+		t.Fatalf("missing or stale usage after summary failure: %s", output.String())
+	}
 }
 
 func TestInitAndArgumentErrors(t *testing.T) {
@@ -515,6 +558,53 @@ func TestContinueReplaysHistoryWithoutModelRequest(t *testing.T) {
 		if !strings.Contains(transcript, "[user] saved prompt\n[assistant] saved reply") || strings.Contains(transcript, "[run]") {
 			t.Fatal(transcript)
 		}
+	}
+}
+
+func TestChatOnlyDisablesThinkingOnCompressionRequests(t *testing.T) {
+	root := project(t)
+	config := `model: qwen-test
+reasoningEffort: high
+providerOptions:
+  enable_thinking: true
+maxHistoryRounds: 1
+compression:
+  keepRecentRounds: 1
+`
+	if err := os.WriteFile(filepath.Join(root, ".agents/workspace.yaml"), []byte(config), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var summaries atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Error(err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if payload["response_format"] != nil {
+			summaries.Add(1)
+			if payload["enable_thinking"] != false || payload["reasoning_effort"] != nil || payload["chat_template_kwargs"] != nil {
+				t.Errorf("unexpected summary options: %v", payload)
+			}
+			io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"{}"},"finish_reason":"length"}],"usage":{"prompt_tokens":40,"completion_tokens":2,"total_tokens":42}}`)
+			return
+		}
+		if payload["enable_thinking"] != true || payload["reasoning_effort"] != "high" {
+			t.Errorf("changed main request: %v", payload)
+		}
+		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"done"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}`)
+	}))
+	defer server.Close()
+	t.Setenv("AGENT_LLM_BASE_URL", server.URL)
+	var output bytes.Buffer
+	if err := Run(t.Context(), []string{"chat", root}, cliprot.Options{Input: io.NopCloser(strings.NewReader("first\nsecond\n/exit\n")), Output: &output}); err != nil {
+		t.Fatal(err)
+	}
+	if summaries.Load() != 2 || !strings.Contains(output.String(), "[compression] calls 2") ||
+		!strings.Contains(output.String(), "provider input 80 · output 4 · reasoning 0 · total 84") ||
+		strings.Count(output.String(), "provider input 10 · output 2 · reasoning 0 · total 12") != 2 {
+		t.Fatal(output.String())
 	}
 }
 

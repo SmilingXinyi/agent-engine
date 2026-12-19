@@ -89,7 +89,11 @@ func openTest(t *testing.T, root string, options protocol.OpenOptions) *Workspac
 }
 func events(t *testing.T, root string) []protocol.Event {
 	t.Helper()
-	content, err := os.ReadFile(filepath.Join(root, ".agents/state/history.ndjson"))
+	return journalEvents(t, root, "history.ndjson")
+}
+func journalEvents(t *testing.T, root, name string) []protocol.Event {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join(root, ".agents/state", name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +221,7 @@ func TestWorkspaceConfirmsOversizedSkillSummaryAndReusesItAfterReopen(t *testing
 		AskUser: func(_ context.Context, question toolsprot.UserQuestion) (string, error) {
 			questions++
 			if !strings.Contains(question.Question, "get_skill") || !strings.Contains(question.Question, "one extra model call") ||
-				!strings.Contains(question.Question, "excerpt") || summaryCalls != 0 || !reflect.DeepEqual(question.Choices, []string{"Yes", "No"}) {
+				!strings.Contains(question.Question, "excerpt") || summaryCalls != 0 || !reflect.DeepEqual(question.Choices, []string{"Yes", "No", "Withdraw this turn"}) {
 				t.Fatalf("unexpected question: %+v", question)
 			}
 			return "Yes", nil
@@ -226,6 +230,20 @@ func TestWorkspaceConfirmsOversizedSkillSummaryAndReusesItAfterReopen(t *testing
 	result, err := instance.Execute(t.Context(), "use the release skill")
 	if err != nil || questions != 1 || summaryCalls != 1 || modelCalls != 2 || result.Usage.TotalTokens != 20 {
 		t.Fatalf("run failed: questions=%d summaries=%d model calls=%d usage=%+v error=%v", questions, summaryCalls, modelCalls, result.Usage, err)
+	}
+	records := journalEvents(t, root, "compression.ndjson")
+	if len(records) != 1 || records[0].RunID != result.RunID || records[0].Data.ToolCallID != "load-release" {
+		t.Fatalf("unexpected compression log: %+v", records)
+	}
+	metrics := records[0].Data.ModelUsage
+	if metrics == nil || metrics.Purpose != compressionprot.PurposeToolResultSummary || metrics.RequestID == "" ||
+		metrics.Usage == nil || metrics.Usage.TotalTokens != 20 || metrics.MaxOutputTokens == nil || *metrics.MaxOutputTokens != 96 {
+		t.Fatalf("unexpected tool compression metrics: %+v", metrics)
+	}
+	for _, event := range events(t, root) {
+		if event.Type == protocol.ModelUsage {
+			t.Fatalf("compression duplicated in history: %+v", event)
+		}
 	}
 	history := instance.History()
 	if len(history) != 4 || !strings.Contains(history[2].ToolResults()[0].Text(), body) {
@@ -237,6 +255,94 @@ func TestWorkspaceConfirmsOversizedSkillSummaryAndReusesItAfterReopen(t *testing
 	reopened := openTest(t, root, protocol.OpenOptions{Provider: provider})
 	if _, err := reopened.Execute(t.Context(), "continue the release"); err != nil || summaryCalls != 1 || modelCalls != 3 {
 		t.Fatalf("reopen did not reuse the approved summary: summaries=%d model calls=%d error=%v", summaryCalls, modelCalls, err)
+	}
+}
+
+func TestToolCompressionWithdrawalDiscardsOnlyTheCurrentTurn(t *testing.T) {
+	for _, choice := range []string{"Withdraw this turn", "No"} {
+		t.Run(choice, func(t *testing.T) {
+			root := newProject(t)
+			keep := 6
+			writeJSON(t, filepath.Join(root, ".agents/workspace.yaml"), protocol.Config{
+				Model: "test", Compression: &compressionprot.Config{ContextWindow: 2048, KeepRecentRounds: &keep},
+			})
+			writeFile(t, filepath.Join(root, ".agents/tools.yaml"), []byte(`{"builtinTools":{"read_file":{},"write_file":{}}}`))
+			writeFile(t, filepath.Join(root, "large"), []byte(strings.Repeat("oversized output ", 1000)))
+			steering := new(loopprot.Steering)
+			questions, requests := 0, 0
+			instance := openTest(t, root, protocol.OpenOptions{
+				Approval: protocol.ApprovalAll,
+				AskUser: func(_ context.Context, question toolsprot.UserQuestion) (string, error) {
+					questions++
+					return choice, nil
+				},
+				Hooks: loopprot.Hooks{OnToolEnd: func(_ context.Context, info loopprot.ToolEndInfo) error {
+					if info.Call.ID == "write" {
+						return steering.Submit("also read the large file")
+					}
+					return nil
+				}},
+				Provider: fakeProvider(func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+					requests++
+					switch requests {
+					case 1:
+						return answer("earlier reply"), nil
+					case 2:
+						return calls(aiprot.ToolCall{ID: "write", Name: "write_file", Arguments: json.RawMessage(`{"path":"note","content":"saved"}`)}), nil
+					case 3:
+						if request.Messages[len(request.Messages)-1].Text() != "also read the large file" {
+							t.Fatal("steering was not delivered")
+						}
+						return calls(aiprot.ToolCall{ID: "read", Name: "read_file", Arguments: json.RawMessage(`{"path":"large"}`)}), nil
+					default:
+						t.Fatal("unexpected model call after the compression decision")
+						return aiprot.ModelResponse{}, nil
+					}
+				}),
+			})
+			if _, err := instance.Execute(t.Context(), "earlier prompt"); err != nil {
+				t.Fatal(err)
+			}
+			before := instance.History()
+			result, err := instance.ExecuteTurn(t.Context(), "write a note", protocol.TurnOptions{Mode: protocol.LoopDual, Steering: steering})
+			if questions != 1 || requests != 3 || len(journalEvents(t, root, "compression.ndjson")) != 0 {
+				t.Fatalf("questions=%d requests=%d err=%v", questions, requests, err)
+			}
+			if content, readErr := os.ReadFile(filepath.Join(root, "note")); readErr != nil || string(content) != "saved" {
+				t.Fatal("completed write was lost")
+			}
+			if choice == "No" {
+				if err == nil || result.StopReason != loopprot.StopError || len(instance.History()) != 8 {
+					t.Fatalf("decline did not retain the turn: %v, %v", result.StopReason, err)
+				}
+				return
+			}
+			if err != nil || result.StopReason != loopprot.StopWithdrawn || !reflect.DeepEqual(instance.History(), before) ||
+				len(result.ContextMessages) != len(before)+1 || !reflect.DeepEqual(result.ContextMessages[1:], before) {
+				t.Fatalf("withdrawal did not restore prior context: %v, %v", result.StopReason, err)
+			}
+			records := events(t, root)
+			end := records[len(records)-1]
+			if end.Type != protocol.RunEnded || end.RunID != result.RunID || end.Data.StopReason != loopprot.StopWithdrawn ||
+				end.Data.Error != "" || records[len(records)-2].Type != protocol.ToolResult {
+				t.Fatalf("withdrawal not committed: %+v", end)
+			}
+			if err := instance.Close(); err != nil {
+				t.Fatal(err)
+			}
+			reopened := openTest(t, root, protocol.OpenOptions{Provider: fakeProvider(func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+				if len(request.Messages) != 4 || !reflect.DeepEqual(request.Messages[1:3], before) || request.Messages[3].Text() != "continue" {
+					t.Fatal("next request included withdrawn content")
+				}
+				return answer("continued"), nil
+			})})
+			if !reflect.DeepEqual(reopened.History(), before) {
+				t.Fatal("replay restored the withdrawn turn")
+			}
+			if _, err := reopened.Execute(t.Context(), "continue"); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 

@@ -54,7 +54,14 @@ func (loop *Loop) Run(ctx context.Context, request protocol.Request) (result pro
 	request = request.Clone()
 	var compressor *compression.Compressor
 	if config := request.Options.Compression; config != nil {
-		compressor, err = compression.New(*config, loop.client.Generate)
+		compressor, err = compression.New(*config, func(ctx context.Context, summary aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+			requestID, err := newID("req")
+			if err != nil {
+				return aiprot.ModelResponse{}, err
+			}
+			summary.Metadata[aiprot.RequestIDMetadataKey] = requestID
+			return loop.client.Generate(ctx, summary)
+		})
 		if err != nil {
 			return result, err
 		}
@@ -103,7 +110,7 @@ func (loop *Loop) Run(ctx context.Context, request protocol.Request) (result pro
 			StartedAt: startedAt, FinishedAt: finishedAt, Duration: finishedAt.Sub(startedAt),
 		})
 		err = withContextError(ctx, errors.Join(err, endErr))
-		if err != nil {
+		if err != nil && result.StopReason != protocol.StopWithdrawn {
 			result.StopReason = protocol.StopError
 		}
 	}()
@@ -164,6 +171,17 @@ func (loop *Loop) runSteps(ctx context.Context, request protocol.Request, tools 
 			})
 			result.Usage.Add(report.SummaryUsage)
 			if compactErr != nil {
+				var withdrawal *protocol.WithdrawTurnError
+				if errors.As(compactErr, &withdrawal) {
+					result.StopReason = protocol.StopWithdrawn
+					// Restore the original context, even if an earlier step in
+					// this turn already compacted it or delivered steering.
+					previous := request.Messages
+					if previous[len(previous)-1].Role == aiprot.RoleUser {
+						previous = previous[:len(previous)-1]
+					}
+					return previous, nil
+				}
 				return contextMessages, compactErr
 			}
 			stepMessages = report.Messages

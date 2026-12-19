@@ -51,6 +51,7 @@ fmt.Println(result.StopReason, result.Usage.TotalTokens, err)
 | --- | --- |
 | `StopNatural` | 模型正常结束且没有工具调用，error 为 nil；不代表业务任务一定完成 |
 | `StopMaxSteps` | 达到模型调用上限，该轮工具不执行，error 为 nil |
+| `StopWithdrawn` | 压缩确认回调返回 `&protocol.WithdrawTurnError{}` 时撤回本轮。`ContextMessages` 恢复到最后一条用户输入之前，执行记录与用量保留 |
 | `StopError` | 模型、协议校验、确认回调、Hook 或 context 错误，或配置为拒绝即终止，返回部分执行记录及 error |
 
 完整工具批次中的 ID、名称、重复 ID 和 JSON object 参数在任何工具执行前校验。未知工具、普通执行错误及工具 panic 会作为 `IsError` 结果回填模型。循环在各执行边界检查 context，取消后停止后续工具和模型调用。

@@ -265,7 +265,7 @@ func TestTruncatedTailAndCorruptRecords(t *testing.T) {
 }
 
 func TestStateSymlinksAreRejected(t *testing.T) {
-	for _, name := range []string{"workspace.lock", "history.ndjson"} {
+	for _, name := range []string{"workspace.lock", "history.ndjson", "compression.ndjson"} {
 		t.Run(name, func(t *testing.T) {
 			root := newProject(t)
 			target := filepath.Join(t.TempDir(), "outside")

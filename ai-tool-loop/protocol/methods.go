@@ -10,6 +10,8 @@ import (
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 )
 
+func (*WithdrawTurnError) Error() string { return "user withdrew this turn" }
+
 func (failure *ModelFinishError) Error() string {
 	return fmt.Sprintf("model response ended abnormally: step=%d request=%s finish_reason=%s", failure.Step, failure.RequestID, failure.Reason)
 }

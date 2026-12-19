@@ -14,6 +14,8 @@ compression:
 
 上面列出 Workspace 的通用默认值，通常无需写入项目配置。匹配内置模型预设且省略 `compression` 时，Workspace 使用该模型的窗口预算。可按模型容量调整 `contextWindow`，或者设成更小的本地预算。显式配置 `compression` 对象时，省略 `contextWindow` 或将其设为 0 会只按历史轮数触发摘要。可选的 `summaryModel` 默认使用会话模型，两者使用同一 provider。可用 `summaryProviderOptions` 为摘要指定 provider 参数。普通请求如显式设置 `store`，摘要请求使用相同值。[内置模型预设](../workspace/model-presets.yaml)
 
+历史摘要、工具结果摘要及其重试均独立请求关闭 Thinking，不继承主会话的推理强度。`summaryProviderOptions` 中的 `thinking`、`enable_thinking` 和 `chat_template_kwargs.enable_thinking` 会强制设为关闭。未指定摘要模型和开关时，会沿用主请求的开关类型，并将值设为关闭。未识别到开关时，Qwen 默认使用 `chat_template_kwargs.enable_thinking: false`，GPT 系列按模型选择推理参数，其他模型默认使用 `thinking: {type: disabled}`。上游需要支持相应开关。可通过 `.agents/state/compression.ndjson` 查看每次调用实际返回的用量。
+
 - 超过轮数上限或达到 token 占用阈值时，模型将旧轮次压成带标记的摘要。摘要包含用户目标、已做决策、关键事实和数据、未完成事项及重要约定。摘要请求使用严格 JSON Schema，供应商拒绝该格式时改用 Prompt 约束重试。解析时兼容文本字段中的字符串数组，并按行保留其中的内容。模型可根据相关性在配置范围内建议保留的连续近期轮数。运行时会保留系统和开发者消息、当前用户请求和最新的工具调用批次。轮次以 assistant 回复及其工具结果为单位，连续的工具执行步骤可以各占一轮。
 - 工具文本默认完整保留。处理旧历史后，如果估算的下一次请求仍超出 `contextWindow`，压缩器优先对最大的可压缩工具文本请求确认。Workspace 通过 `OpenOptions.AskUser` 询问，嵌入方可以设置 `ConfirmToolResultCompression`。每条获准压缩的结果使用一次独立模型请求保留关键事实，`toolResultTokens` 控制这次摘要的输出预算。原文大到无法装入独立请求时，确认提示会说明摘要仅基于节选。
 - 压缩后的结果保留工具调用 ID、错误状态和非文本附件。`ToolArchives`、Tool Loop 的 `Result.Messages` 及 Workspace 的 NDJSON 日志保留原文。用户拒绝、缺少确认回调或模型摘要失败时，本轮返回错误，完整结果仍在日志中。

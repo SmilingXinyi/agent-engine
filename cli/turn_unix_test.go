@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +21,49 @@ import (
 	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 	"github.com/charmbracelet/x/term"
 )
+
+func TestTTYWithdrawAtCompressionPrompt(t *testing.T) {
+	root := project(t)
+	for name, content := range map[string]string{
+		".agents/workspace.yaml": "model: test\ncompression: {contextWindow: 2048}\n",
+		".agents/tools.yaml":     "builtinTools: {read_file: {}}\n",
+		"large.txt":              strings.Repeat("large output ", 1500),
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	master, slave, transcript := terminalPair(t)
+	requests := make(chan aiprot.ModelRequest, 3)
+	options := protocol.OpenOptions{Provider: cliProvider(func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+		requests <- request
+		if request.Messages[len(request.Messages)-1].Text() == "read it" {
+			call := &aiprot.ToolCall{ID: "read", Name: "read_file", Arguments: json.RawMessage(`{"path":"large.txt"}`)}
+			return aiprot.ModelResponse{Message: aiprot.Message{Role: aiprot.RoleAssistant, Parts: []aiprot.ContentPart{
+				{Type: aiprot.ContentToolCall, ToolCall: call},
+			}}}, nil
+		}
+		return aiprot.ModelResponse{Message: aiprot.TextMessage(aiprot.RoleAssistant, "finished")}, nil
+	})}
+	finished := startTTYChat(t, root, options, slave)
+	transcript.wait(t, ">\r\n")
+	typeKeys(t, master, "read it\r")
+	awaitChatRequest(t, requests)
+	transcript.wait(t, "3. Withdraw this turn")
+	transcript.wait(t, "Answer (number or text):")
+	typeKeys(t, master, "3\r")
+	mark := transcript.waitAfter(t, 0, "[run] turn withdrawn")
+	transcript.waitAfter(t, mark, ">\r\n")
+	typeKeys(t, master, "new prompt\r")
+	next := awaitChatRequest(t, requests)
+	if len(next.Messages) != 2 || next.Messages[1].Text() != "new prompt" {
+		t.Fatal("withdrawn tool turn reached the next model request")
+	}
+	mark = transcript.waitAfter(t, mark, "[run] model reply ended")
+	transcript.waitAfter(t, mark, ">\r\n")
+	typeKeys(t, master, "/exit\r")
+	awaitChatExit(t, finished)
+}
 
 func TestTTYChatDualQueuesAndSteersAcrossToolPrompts(t *testing.T) {
 	root := project(t)

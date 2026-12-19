@@ -44,6 +44,7 @@ type Workspace struct {
 	riskFields      map[string]string
 	turnPrompts     []string
 	history         *history
+	compressionLog  journal
 	lock            *os.File
 	runtime         *mcpruntime.Runtime
 	lifetime        context.Context
@@ -171,6 +172,9 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 		}
 	}
 	if config.Compression != nil {
+		if err := workspace.compressionLog.open(filepath.Join(state, "compression.ndjson"), options.Warn, nil); err != nil {
+			return nil, err
+		}
 		workspace.checkpoint, workspace.checkpointErr = workspace.loadContextCheckpoint()
 		if workspace.checkpointErr != nil {
 			workspace.warn(workspace.checkpointErr.Error())
@@ -199,7 +203,7 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 		workspace.system += "\n\n" + delegationInstructions
 	}
 	guardRequest := func(ctx context.Context, _ aiprot.RequestInfo) error {
-		return errors.Join(ctx.Err(), workspace.history.healthy())
+		return errors.Join(ctx.Err(), workspace.history.healthy(), workspace.compressionLog.poison)
 	}
 	recordResponse := func(_ context.Context, info aiprot.ResponseInfo) error {
 		purpose := info.Request.Metadata[compressionprot.MetadataPurpose]
@@ -228,6 +232,13 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 		}
 		data := protocol.EventData{ModelUsage: &modelUsage}
 		runID := workspace.history.runID()
+		if purpose == compressionprot.PurposeSummary || purpose == compressionprot.PurposeToolResultSummary {
+			modelUsage.MaxOutputTokens = info.Request.MaxOutputTokens
+			modelUsage.DurationMS = info.Duration.Milliseconds()
+			data.ToolCallID = info.Request.Metadata[compressionprot.MetadataToolCallID]
+			log := &workspace.compressionLog
+			return log.write(log.newEvent(protocol.ModelUsage, runID, data))
+		}
 		if !hasMessage {
 			return workspace.history.append(protocol.ModelUsage, runID, data)
 		}
@@ -429,7 +440,9 @@ func (workspace *Workspace) ExecuteTurn(ctx context.Context, prompt string, opti
 		data := protocol.EventData{StopReason: result.StopReason}
 		if err != nil {
 			data.Error = historyError(err)
-			data.StopReason = loopprot.StopError
+			if result.StopReason != loopprot.StopWithdrawn {
+				data.StopReason = loopprot.StopError
+			}
 		}
 		if endErr := workspace.history.append(protocol.RunEnded, runID, data); endErr != nil {
 			return result, errors.Join(err, endErr)
@@ -447,12 +460,16 @@ func (workspace *Workspace) confirmToolResultCompression(ctx context.Context, in
 	if info.SummarizesExcerptOnly {
 		question += " The summary model can fit only an excerpt of this result."
 	}
-	question += " Declining stops this turn and keeps the original result in history."
-	answer, err := workspace.options.AskUser(ctx, toolsprot.UserQuestion{Question: question, Choices: []string{"Yes", "No"}})
+	const withdraw = "Withdraw this turn"
+	question += " No stops here and keeps this turn in the conversation. Withdraw removes the whole turn from the conversation. Audit logs and tool side effects remain."
+	answer, err := workspace.options.AskUser(ctx, toolsprot.UserQuestion{Question: question, Choices: []string{"Yes", "No", withdraw}})
 	if err != nil {
 		return false, err
 	}
 	answer = strings.TrimSpace(answer)
+	if strings.EqualFold(answer, withdraw) || strings.EqualFold(answer, "withdraw") || answer == "3" || answer == "撤回" {
+		return false, &loopprot.WithdrawTurnError{}
+	}
 	return strings.EqualFold(answer, "yes") || strings.EqualFold(answer, "y"), nil
 }
 
@@ -484,7 +501,7 @@ func (workspace *Workspace) confirm(ctx context.Context, info loopprot.ToolConfi
 	return workspace.options.ConfirmTool(ctx, info)
 }
 
-// History returns an owned snapshot of messages since the latest reset. During
+// History returns messages since the latest reset, excluding withdrawn turns. During
 // execution it may include a tool batch whose results are still pending.
 func (workspace *Workspace) History() []aiprot.Message { return workspace.history.snapshot() }
 
@@ -515,7 +532,7 @@ func (workspace *Workspace) ready() error {
 	if err := workspace.lifetime.Err(); err != nil {
 		return err
 	}
-	return workspace.history.healthy()
+	return errors.Join(workspace.history.healthy(), workspace.compressionLog.poison)
 }
 
 // Close is idempotent and safe to call concurrently, but must not be invoked
@@ -540,6 +557,9 @@ func (workspace *Workspace) Close() error {
 		}
 		if workspace.history != nil {
 			workspace.closeErr = errors.Join(workspace.closeErr, workspace.history.file.Close())
+		}
+		if workspace.compressionLog.file != nil {
+			workspace.closeErr = errors.Join(workspace.closeErr, workspace.compressionLog.file.Close())
 		}
 		if workspace.lock != nil {
 			workspace.closeErr = errors.Join(workspace.closeErr, workspace.lock.Close())

@@ -19,6 +19,7 @@ project/
     skills/<skill-name>/SKILL.md
     state/
       history.ndjson
+      compression.ndjson
       workspace.lock
 ~~~
 
@@ -40,7 +41,7 @@ apiKeyEnv: PROJECT_API_KEY
 - `loopMode` 默认为 `single`。设为 `dual` 可为每轮接入同轮引导，CLI 负责管理待执行队列。 [CLI 对话命令](../cli/README_cn.md#命令与快捷键)
 - 单轮默认最多调用模型 200 次，可用 `maxSteps` 覆盖。`turnTimeoutSeconds` 是单轮执行时限，单位为秒。省略或设为 0 时，Workspace 只遵守调用方提供的截止时间。
 - 估算的上下文达到窗口预算的 75%，或历史超过 `maxHistoryRounds`（默认 64 组模型回复及其工具结果）时，Workspace 会摘要可压缩的旧内容。没有模型预设时，窗口默认 32,768 token。默认保留最近 4–8 组原始记录和当前用户请求。
-- 工具结果默认原样发送。处理旧历史后，如果下一次请求仍超出上下文窗口，并且有可压缩的工具文本，Workspace 会先询问用户，再额外调用模型来摘要该结果。用户拒绝或无法确认时终止本轮，完整结果保留在日志中。
+- 工具结果默认原样发送。处理旧历史后，如果下一次请求仍超出上下文窗口，并且有可压缩的工具文本，Workspace 会先询问用户，再额外调用模型来摘要该结果。选择 `No` 或无法确认时终止并保留本轮。选择 `Withdraw this turn` 时，`run_ended` 记录 `stop_reason: withdrawn`，立即将本轮全部消息从对话中移除，重开后仍然生效。原始审计记录和上次检查点保持不变，工具操作不会回滚。
 - 显式设置 `compression` 会整体覆盖 Workspace 的压缩预设。用 `disableCompression: true` 关闭历史摘要和工具结果超量确认，此时仅保留 `maxHistoryRounds` 指定的近期记录。[压缩配置](../compression/README_cn.md)
 - CLI 从进程环境读取凭据，也可由调用方自行加载。
 - 系统提示由基础 workspace 说明、`.agents/prompt.md` 原文、根目录 `AGENTS.md` 和 Skill 元数据目录组成。不向上或递归查找其他 `AGENTS.md`。Skill 正文通过 `get_skill` 按需读取。
@@ -111,7 +112,9 @@ Workspace 默认将 MCP 图片保存到 `.agents/state/mcp-media/`。工具结�
 
 事件类型为 `run_started`、`user_message`、`model_message`、`model_usage`、`tool_started`、`tool_result`、`run_ended`、`context_reset`。消息直接复用 SDK 协议；工具参数的原始 JSON 和扩展数据的大整数不会经过 float64 转换。`run_ended.error` 记录具体执行错误，供应商错误记录分类和可用的 HTTP 状态码；用户消息、模型消息及工具输出会原样进入历史。
 
-每条新写入的 `model_message` 在 `data.model_usage` 记录模型、请求 ID、上下文 Token 估算和可用的结束原因。供应商提供用量时，`usage` 记录输入、输出、推理、总量及可用的缓存用量。摘要等独立请求写入 `model_usage` 事件，即使供应商未返回用量，`response_text` 也会保留内部模型响应正文供诊断。内部响应仅用于日志，重放时不会加入对话。可以按 `run_id` 汇总实际用量。旧历史事件可以缺少这些字段。
+每条新写入的 `model_message` 在 `data.model_usage` 记录模型、请求 ID、上下文 token 估算和可用的结束原因。供应商提供用量时，`usage` 记录输入、输出、推理、总量及可用的缓存用量。Guardian 审核仍在主日志写入 `model_usage` 事件。
+
+启用压缩后，历史摘要和工具结果摘要的每次模型调用（包括重试）单独写入 `.agents/state/compression.ndjson`。两个日志各自编号，通过 `run_id` 关联。压缩日志中的 `data.model_usage.purpose` 分别为 `conversation_summary` 和 `tool_result_summary`，工具结果摘要另有 `data.tool_call_id`。即使供应商未报告用量，日志也保留输出预算、结束原因和响应正文等诊断信息。压缩日志不参与会话重放。旧主日志中的摘要事件仍可读取。Go 接口的 `Result.Usage` 继续包含压缩用量。
 
 用户消息在请求模型前同步落盘，模型消息在分发工具前落盘。批准后，实际工具执行前记录 `tool_started`，返回结果后立即同步记录。每条事件只写增量，不重写全量历史；写入或同步失败立即阻止该实例后续调用，必须退出重开。新建目录权限 `0700`、配置及状态文件 `0600`，已有文件权限不改写。
 

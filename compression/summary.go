@@ -85,7 +85,7 @@ func (compressor *Compressor) summarize(ctx context.Context, model string, messa
 	if compressor.generate == nil || strings.TrimSpace(model) == "" {
 		return summary, usage, errors.New("summary model and generator are required")
 	}
-	summaryOptions := compressor.summaryProviderOptions(providerOptions)
+	request := compressor.summaryRequest(model, protocol.PurposeSummary, providerOptions)
 	outputFormat := &aiprot.OutputFormat{Type: aiprot.OutputJSONSchema, Name: "conversation_summary", Strict: true, Schema: json.RawMessage(summarySchema)}
 	window := min(compressor.config.ContextWindow, 16384)
 	if window == 0 {
@@ -123,12 +123,8 @@ func (compressor *Compressor) summarize(ctx context.Context, model string, messa
 		}
 		chunk := prefixWithin(transcript, available*4)
 		input[1].Parts[0].Text += chunk
-		response, err := compressor.generate(ctx, aiprot.ModelRequest{
-			Model: model, Messages: input, MaxOutputTokens: &outputLimit,
-			OutputFormat:    outputFormat,
-			Metadata:        map[string]string{protocol.MetadataPurpose: protocol.PurposeSummary},
-			ProviderOptions: summaryOptions,
-		}.Clone())
+		request.Messages, request.MaxOutputTokens, request.OutputFormat = input, &outputLimit, outputFormat
+		response, err := compressor.generate(ctx, request.Clone())
 		usage.Add(response.Usage)
 		if err != nil {
 			if ctx.Err() == nil && outputFormat != nil && unsupportedSummarySchema(err) {
@@ -170,17 +166,66 @@ func unsupportedSummarySchema(err error) bool {
 		strings.Contains(message, "structured output") || strings.Contains(message, "output format")
 }
 
-func (compressor *Compressor) summaryProviderOptions(providerOptions map[string]any) map[string]any {
-	store, exists := providerOptions["store"]
-	if !exists {
-		return compressor.config.SummaryProviderOptions
-	}
+// Both summary paths use an independent, non-thinking request, including retries.
+func (compressor *Compressor) summaryRequest(model, purpose string, providerOptions map[string]any) aiprot.ModelRequest {
 	options := compressor.config.Clone().SummaryProviderOptions
 	if options == nil {
 		options = make(map[string]any)
 	}
-	options["store"] = store
-	return options
+	if store, exists := providerOptions["store"]; exists {
+		options["store"] = store
+	}
+	delete(options, "reasoning")
+	delete(options, "reasoning_effort")
+	request := aiprot.ModelRequest{
+		Model: model, ProviderOptions: options,
+		Metadata: map[string]string{protocol.MetadataPurpose: purpose},
+	}
+	// Use the same switch as the main model when no summary-specific switch
+	// or model is configured. Never copy its value or other template options.
+	if disableConfiguredThinking(options, options) ||
+		(compressor.config.SummaryModel == "" && disableConfiguredThinking(options, providerOptions)) {
+		return request
+	}
+	// Avoid sending unrelated fields to servers that reject unknown keys.
+	name := strings.ToLower(model[strings.LastIndex(model, "/")+1:])
+	switch {
+	case strings.HasPrefix(name, "qwen"):
+		disableTemplateThinking(options)
+	case strings.HasPrefix(name, "gpt-4"), strings.HasPrefix(name, "gpt-3.5"):
+		// These models have no reasoning mode.
+	case strings.HasPrefix(name, "gpt-"):
+		request.Reasoning = &aiprot.ReasoningOptions{Effort: "none"}
+	default:
+		options["thinking"] = map[string]any{"type": "disabled"}
+	}
+	return request
+}
+
+func disableConfiguredThinking(options, source map[string]any) bool {
+	_, thinking := source["thinking"]
+	_, enableThinking := source["enable_thinking"]
+	template, _ := source["chat_template_kwargs"].(map[string]any)
+	_, templateThinking := template["enable_thinking"]
+	if thinking {
+		options["thinking"] = map[string]any{"type": "disabled"}
+	}
+	if enableThinking {
+		options["enable_thinking"] = false
+	}
+	if templateThinking {
+		disableTemplateThinking(options)
+	}
+	return thinking || enableThinking || templateThinking
+}
+
+func disableTemplateThinking(options map[string]any) {
+	template, _ := options["chat_template_kwargs"].(map[string]any)
+	if template == nil {
+		template = make(map[string]any)
+		options["chat_template_kwargs"] = template
+	}
+	template["enable_thinking"] = false
 }
 
 func (summary conversationSummary) withHistoryExcerpt(transcript string, keep, budget int) conversationSummary {

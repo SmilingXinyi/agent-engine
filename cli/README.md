@@ -56,7 +56,9 @@ The model reads the guide on demand and uses the session's enabled tools and app
 | `agent-engine -c [directory]` | Display saved messages and tool summaries before chatting. Also available as `chat -c` |
 | `agent-engine chat --verbose [directory]` | Show call IDs, available exit codes, and result previews |
 
-Commands default to the current directory. Place options before the directory argument. Each turn shows why it ended and how much time went to the model, tools, and user input. The CLI displays an estimated context size and provider-reported token usage separately. Model replies appear as complete messages.
+Commands default to the current directory. Place options before the directory argument. Each turn shows why it ended and how much time went to the model, tools, and user input. Model replies appear as complete messages. `[tokens]` shows the estimated context size of the last ordinary request and provider usage excluding compression. When compression runs, `[compression]` lists its call count, duration, and provider usage. See `.agents/state/compression.ndjson` for individual calls.
+
+When a tool result exceeds the context window, choose `1. Yes` to summarize and continue, `2. No` to stop and keep the turn, or `3. Withdraw this turn` to remove the turn's prompts, replies and tool results from future requests and `/history`. Withdrawal preserves the audit log and leaves completed tool actions in place.
 
 | In chat | Purpose |
 | --- | --- |

@@ -31,6 +31,9 @@ type runDisplay struct {
 	modelTime, toolTime, userWait, waitAtToolStart time.Duration
 	contextTokens                                  int
 	usage                                          aiprot.Usage
+	compressionUsage                               aiprot.Usage
+	compressionTime                                time.Duration
+	compressionCalls                               int
 	finishReason                                   aiprot.FinishReason
 	modelDiagnostic                                string
 }
@@ -66,6 +69,13 @@ func (display *runDisplay) attach(options *protocol.OpenOptions) {
 				return err
 			}
 		}
+		if info.Request.Metadata[compressionprot.MetadataPurpose] != "" {
+			display.compressionUsage.Add(info.Response.Usage)
+			display.compressionTime += info.Duration
+			display.compressionCalls++
+			display.modelDiagnostic = modelFailure(info)
+			return nil
+		}
 		display.usage.Add(info.Response.Usage)
 		if info.Request.Metadata[protocol.GuardianMetadataKey] != "" {
 			return nil
@@ -73,9 +83,6 @@ func (display *runDisplay) attach(options *protocol.OpenOptions) {
 		// Guardian time is already included in the enclosing tool duration.
 		display.modelTime += info.Duration
 		display.modelDiagnostic = modelFailure(info)
-		if info.Request.Metadata[compressionprot.MetadataPurpose] != "" {
-			return nil
-		}
 		display.contextTokens = compression.MeasureRequest(info.Request)
 		display.finishReason = info.Response.FinishReason
 		if info.Error != nil {
@@ -132,6 +139,8 @@ func (display *runDisplay) finish(result loopprot.Result, err error, elapsed tim
 	case errors.Is(err, context.Canceled) || errors.Is(err, bubbline.ErrInterrupted):
 		label = "cancelled"
 	case err != nil:
+	case result.StopReason == loopprot.StopWithdrawn:
+		label = "turn withdrawn"
 	case result.StopReason == loopprot.StopMaxSteps:
 		label = "step limit reached"
 	case display.finishReason == aiprot.FinishLength:
@@ -147,11 +156,11 @@ func (display *runDisplay) finish(result loopprot.Result, err error, elapsed tim
 		label, duration(display.modelTime), duration(display.toolTime), duration(display.userWait), duration(elapsed))
 	if display.contextTokens > 0 {
 		fmt.Fprintf(display.output, "[tokens] context estimate %d", display.contextTokens)
-		usage := display.usage
-		if usage != (aiprot.Usage{}) {
-			fmt.Fprintf(display.output, " · provider input %d · output %d · reasoning %d · total %d", usage.InputTokens, usage.OutputTokens, usage.ReasoningTokens, usage.TotalTokens)
-		}
-		fmt.Fprintln(display.output)
+		display.printUsage(display.usage)
+	}
+	if display.compressionCalls > 0 {
+		fmt.Fprintf(display.output, "[compression] calls %d · model %s", display.compressionCalls, duration(display.compressionTime))
+		display.printUsage(display.compressionUsage)
 	}
 	if err != nil {
 		if display.modelDiagnostic != "" {
@@ -162,6 +171,13 @@ func (display *runDisplay) finish(result loopprot.Result, err error, elapsed tim
 			fmt.Fprintln(display.output, "[error]", terminalText(err.Error(), 500, false))
 		}
 	}
+}
+
+func (display *runDisplay) printUsage(usage aiprot.Usage) {
+	if usage != (aiprot.Usage{}) {
+		fmt.Fprintf(display.output, " · provider input %d · output %d · reasoning %d · total %d", usage.InputTokens, usage.OutputTokens, usage.ReasoningTokens, usage.TotalTokens)
+	}
+	fmt.Fprintln(display.output)
 }
 
 var upstreamID = regexp.MustCompile(`(?i)request[_ -]id[:=][[:space:]]*([a-zA-Z0-9_.-]{1,160})`)

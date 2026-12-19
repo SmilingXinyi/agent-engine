@@ -122,7 +122,7 @@ const (
 	ContextReset EventType = "context_reset"
 )
 
-// Event is one committed, newline-terminated history.ndjson record.
+// Event is one newline-terminated journal record. Each file has its own sequence.
 type Event struct {
 	Version  int       `json:"version"`
 	Sequence uint64    `json:"sequence"`
@@ -137,6 +137,8 @@ type ModelUsageData struct {
 	Model                 string              `json:"model"`
 	RequestID             string              `json:"request_id"`
 	ContextTokensEstimate int                 `json:"context_tokens_estimate"`
+	MaxOutputTokens       *int                `json:"max_output_tokens,omitempty"`
+	DurationMS            int64               `json:"duration_ms,omitempty"`
 	Purpose               string              `json:"purpose,omitempty"`
 	Usage                 *aiprot.Usage       `json:"usage,omitempty"`
 	FinishReason          aiprot.FinishReason `json:"finish_reason,omitempty"`

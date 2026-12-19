@@ -9,6 +9,7 @@ import (
 
 const (
 	MetadataPurpose          = "compression_purpose"
+	MetadataToolCallID       = "compression_tool_call_id"
 	PurposeSummary           = "conversation_summary"
 	PurposeToolResultSummary = "tool_result_summary"
 	SummaryMarker            = "[Conversation history compacted]"
@@ -39,7 +40,7 @@ type Config struct {
 	MaxRecentRounds int `json:"maxRecentRounds,omitempty"`
 	// SummaryModel defaults to the model of the current conversation.
 	SummaryModel string `json:"summaryModel,omitempty"`
-	// SummaryProviderOptions sets native provider fields for summary calls.
+	// SummaryProviderOptions sets native fields. Summary calls always disable thinking.
 	SummaryProviderOptions map[string]any `json:"summaryProviderOptions,omitempty"`
 	CountTokens            TokenCounter   `json:"-"`
 }

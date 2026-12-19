@@ -27,10 +27,15 @@ const (
 type StopReason string
 
 const (
-	StopNatural  StopReason = "natural"
-	StopMaxSteps StopReason = "max_steps"
-	StopError    StopReason = "error"
+	StopNatural   StopReason = "natural"
+	StopMaxSteps  StopReason = "max_steps"
+	StopWithdrawn StopReason = "withdrawn"
+	StopError     StopReason = "error"
 )
+
+// WithdrawTurnError signals an explicit withdrawal at a compression prompt.
+// The loop ends with StopWithdrawn and restores the pre-turn context.
+type WithdrawTurnError struct{}
 
 // ModelFinishError identifies an abnormal model termination before tool dispatch.
 // The partial model response remains available in Result.LastResponse.
@@ -105,7 +110,8 @@ type RunOptions struct {
 	MaxHistoryRounds int
 	Compression      *compressionprot.Config
 	// ConfirmToolResultCompression asks for approval before sending a tool
-	// result to a separate summary request. Nil grants no approval.
+	// result to a separate summary request. Nil grants no approval. Return
+	// *WithdrawTurnError to discard this turn from the resumable context.
 	ConfirmToolResultCompression compressionprot.ConfirmToolResultCompressionFunc
 	// Steering accepts additional user input for this run. Use one handle per run.
 	Steering *Steering

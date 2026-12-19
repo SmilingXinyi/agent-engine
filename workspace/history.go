@@ -28,26 +28,53 @@ type completedRun struct {
 	messageCount int
 }
 
+type journal struct {
+	file     *os.File
+	sequence uint64
+	poison   error
+}
+
 type history struct {
-	mu            sync.Mutex
-	file          *os.File
-	sequence      uint64
+	mu sync.Mutex
+	journal
 	lastReset     uint64
 	completedRuns map[uint64]completedRun
 	messages      []aiprot.Message
 	active        string
+	runStart      int
 	pending       map[string]*pendingCall
 	order         []string
-	poison        error
 }
 
-func openHistory(path string, warn func(string)) (_ *history, err error) {
-	if err := regularOrMissing(path); err != nil {
+func openHistory(path string, warn func(string)) (*history, error) {
+	history := &history{
+		pending:       make(map[string]*pendingCall),
+		completedRuns: make(map[uint64]completedRun),
+	}
+	if err := history.journal.open(path, warn, func(line []byte) error {
+		var event protocol.Event
+		if err := protocol.DecodeJSON(line, &event); err != nil {
+			return err
+		}
+		if err := history.validate(event); err != nil {
+			return err
+		}
+		history.apply(event)
+		return nil
+	}); err != nil {
 		return nil, err
+	}
+	return history, nil
+}
+
+// Diagnostic journals count committed lines without replaying their contents.
+func (log *journal) open(path string, warn func(string), replay func([]byte) error) (err error) {
+	if err := regularOrMissing(path); err != nil {
+		return err
 	}
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0600)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() {
 		if err != nil {
@@ -55,11 +82,7 @@ func openHistory(path string, warn func(string)) (_ *history, err error) {
 		}
 	}()
 	if err := syncDirectory(filepath.Dir(path)); err != nil {
-		return nil, err
-	}
-	history := &history{
-		file: file, pending: make(map[string]*pendingCall),
-		completedRuns: make(map[uint64]completedRun),
+		return err
 	}
 	reader := bufio.NewReader(file)
 	var offset int64
@@ -68,31 +91,30 @@ func openHistory(path string, warn func(string)) (_ *history, err error) {
 		if readErr == io.EOF {
 			if len(line) > 0 {
 				if err := file.Truncate(offset); err != nil {
-					return nil, err
+					return err
 				}
 				if err := file.Sync(); err != nil {
-					return nil, err
+					return err
 				}
 				if warn != nil {
-					warn("Discarded an uncommitted trailing history fragment.")
+					warn("Discarded an uncommitted trailing fragment in " + filepath.Base(path) + ".")
 				}
 			}
 			break
 		}
 		if readErr != nil {
-			return nil, readErr
+			return readErr
 		}
-		var event protocol.Event
-		if err := protocol.DecodeJSON(line, &event); err != nil {
-			return nil, fmt.Errorf("invalid history at byte %d: %w", offset, err)
+		if replay != nil {
+			if err := replay(line); err != nil {
+				return fmt.Errorf("invalid history at byte %d: %w", offset, err)
+			}
 		}
-		if err := history.validate(event); err != nil {
-			return nil, fmt.Errorf("invalid history at byte %d: %w", offset, err)
-		}
-		history.apply(event)
+		log.sequence++
 		offset += int64(len(line))
 	}
-	return history, nil
+	log.file = file
+	return nil
 }
 
 // validate only examines a record and current replay state; failed validation
@@ -169,7 +191,7 @@ func (history *history) validate(event protocol.Event) error {
 			return fmt.Errorf("invalid run end")
 		}
 		switch data.StopReason {
-		case loopprot.StopNatural, loopprot.StopMaxSteps, loopprot.StopError:
+		case loopprot.StopNatural, loopprot.StopMaxSteps, loopprot.StopWithdrawn, loopprot.StopError:
 		default:
 			return fmt.Errorf("invalid stop reason")
 		}
@@ -205,10 +227,10 @@ func validateMessage(message aiprot.Message) error {
 }
 
 func (history *history) apply(event protocol.Event) {
-	history.sequence = event.Sequence
 	switch event.Type {
 	case protocol.RunStarted:
 		history.active = event.RunID
+		history.runStart = len(history.messages)
 	case protocol.UserMessage, protocol.ModelMessage:
 		message := event.Data.Message.Clone()
 		history.messages = append(history.messages, message)
@@ -226,7 +248,11 @@ func (history *history) apply(event protocol.Event) {
 			history.order = nil
 		}
 	case protocol.RunEnded:
-		if event.Data.StopReason == loopprot.StopNatural {
+		switch event.Data.StopReason {
+		case loopprot.StopWithdrawn:
+			clear(history.messages[history.runStart:])
+			history.messages = history.messages[:history.runStart]
+		case loopprot.StopNatural:
 			history.completedRuns[event.Sequence] = completedRun{runID: event.RunID, messageCount: len(history.messages)}
 		}
 		history.active = ""
@@ -243,27 +269,42 @@ func (history *history) append(kind protocol.EventType, runID string, data proto
 	if history.poison != nil {
 		return history.poison
 	}
-	event := protocol.Event{Version: protocol.FormatVersion, Sequence: history.sequence + 1, Time: time.Now().UTC(), Type: kind, RunID: runID, Data: data}
+	event := history.newEvent(kind, runID, data)
 	if err := history.validate(event); err != nil {
 		return err
 	}
+	if err := history.write(event); err != nil {
+		return err
+	}
+	history.apply(event)
+	return nil
+}
+
+func (log *journal) newEvent(kind protocol.EventType, runID string, data protocol.EventData) protocol.Event {
+	return protocol.Event{Version: protocol.FormatVersion, Sequence: log.sequence + 1, Time: time.Now().UTC(), Type: kind, RunID: runID, Data: data}
+}
+
+func (log *journal) write(event protocol.Event) error {
+	if log.poison != nil {
+		return log.poison
+	}
 	content, err := json.Marshal(event)
 	if err != nil {
-		return fmt.Errorf("encode history: %w", err)
+		return fmt.Errorf("encode journal entry: %w", err)
 	}
 	content = append(content, '\n')
-	count, err := history.file.Write(content)
+	count, err := log.file.Write(content)
 	if err == nil && count != len(content) {
 		err = io.ErrShortWrite
 	}
 	if err == nil {
-		err = history.file.Sync()
+		err = log.file.Sync()
 	}
 	if err != nil {
-		history.poison = fmt.Errorf("history persistence failed; close and reopen workspace: %w", err)
-		return history.poison
+		log.poison = fmt.Errorf("%s persistence failed; close and reopen workspace: %w", filepath.Base(log.file.Name()), err)
+		return log.poison
 	}
-	history.apply(event)
+	log.sequence = event.Sequence
 	return nil
 }
 

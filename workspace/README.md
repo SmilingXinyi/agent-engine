@@ -17,6 +17,7 @@ For existing projects, convert `workspace.json` and `tools.json` to the correspo
   skills/<name>/SKILL.md
   state/
     history.ndjson
+    compression.ndjson
     workspace.lock
 ~~~
 
@@ -40,6 +41,8 @@ Set `modelMaxRetries` to the number of additional attempts for a transient model
 Each turn defaults to at most 200 model calls. Override this with `maxSteps`. Set a positive `turnTimeoutSeconds` for a per-turn execution time limit. Omit it or set it to zero to use any deadline supplied by the caller.
 
 Workspace can summarize older history when the estimated context reaches 75% of its context window (32,768 tokens by default for models without a preset), or when history exceeds `maxHistoryRounds` (64 assistant replies with their tool results by default). The default retains four to eight recent rounds and the current user request. Tool results are passed in full by default. If the remaining request exceeds the context window and a text result can be reduced, Workspace asks for approval before making a separate model call to summarize that result. Without approval it stops the turn and keeps the original result in the journal.
+
+Choosing `No` stops the run and keeps the turn in the conversation. Choosing `Withdraw this turn` records `withdrawn` as the stop reason in `run_ended` and removes all messages from that run from the conversation, including after reopening. The audit log, previous checkpoint and completed tool actions remain intact.
 
 An explicit `compression` object replaces the Workspace preset. Set `disableCompression: true` to disable history summarization and the tool-result overflow prompt. Workspace then sends the recent history up to `maxHistoryRounds`. [Compression configuration](../compression/README_cn.md)
 
@@ -77,7 +80,9 @@ The optional `model` field defaults to the workspace model. The subagent uses it
 
 `.agents/state/history.ndjson` is the source of the full execution history. Every newline-terminated JSON event has `version`, increasing `sequence`, `time`, `type`, optional `run_id` and `data`. Types are `run_started`, `user_message`, `model_message`, `model_usage`, `tool_started`, `tool_result`, `run_ended` and `context_reset`. SDK messages, raw tool arguments and large JSON extension numbers are preserved.
 
-New model messages include the model, request ID, estimated context size, finish reason and available token usage in `data.model_usage`. Separate requests such as summaries and Guardian reviews record their response text and diagnostics in `model_usage` events, even when token usage is unavailable. Internal responses are excluded from conversation replay. `run_ended.error` records the execution failure, with provider errors recorded by classification and available HTTP status. Older messages without these fields remain readable.
+New model messages include the model, request ID, estimated context size, finish reason and available token usage in `data.model_usage`. Guardian reviews use `model_usage` events in the main journal. `run_ended.error` records the execution failure, with provider errors recorded by classification and available HTTP status. Older messages and summary events remain readable.
+
+With compression enabled, each summary call, including retries, writes a `model_usage` event to `.agents/state/compression.ndjson`. The journals have independent sequence numbers and share `run_id`. The compression log records `conversation_summary` or `tool_result_summary` in `data.model_usage.purpose`. Tool summaries also include `data.tool_call_id`. Output budgets, finish reasons and response text remain available even when the provider omits token usage. Conversation replay skips these diagnostics. The Go API's `Result.Usage` includes compression usage.
 
 User input is synced before model calls; model responses before dispatch; tool starts after approval and before execution; results immediately after return. Each event appends only new data. Write or sync failure prevents further calls until reopening. Model configuration, authentication headers and credentials are not serialized; user/model text and tool output are stored as supplied.
 

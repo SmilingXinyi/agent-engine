@@ -203,7 +203,9 @@ func TestCompressionRespectsExplicitOptInAndProviderOptions(t *testing.T) {
 	assistant := agent.New(ai.NewClient(testProvider{generate: func(_ context.Context, input aiprot.ModelRequest) (aiprot.ModelResponse, error) {
 		if input.Metadata[compressionprot.MetadataPurpose] == compressionprot.PurposeSummary {
 			summaries++
-			if !reflect.DeepEqual(input.ProviderOptions, map[string]any{"store": false, "service_tier": "default"}) {
+			if input.Reasoning != nil || !reflect.DeepEqual(input.ProviderOptions, map[string]any{
+				"store": false, "service_tier": "default", "thinking": map[string]any{"type": "disabled"},
+			}) {
 				t.Fatalf("summary provider options=%v", input.ProviderOptions)
 			}
 			return aiprot.ModelResponse{Message: aiprot.TextMessage(aiprot.RoleAssistant,
@@ -222,12 +224,15 @@ func TestCompressionRespectsExplicitOptInAndProviderOptions(t *testing.T) {
 	}
 	keep := 1
 	request.Options.Compression = &compressionprot.Config{
-		KeepRecentRounds: &keep, SummaryProviderOptions: map[string]any{"store": true, "service_tier": "default"},
+		KeepRecentRounds: &keep, SummaryProviderOptions: map[string]any{
+			"store": true, "service_tier": "default", "thinking": map[string]any{"type": "enabled"},
+		},
 	}
 	if _, err := assistant.Execute(t.Context(), request); err != nil || summaries != 1 {
 		t.Fatalf("opt-in run produced %d summaries: %v", summaries, err)
 	}
-	if request.Options.Compression.SummaryProviderOptions["store"] != true {
+	if request.Options.Compression.SummaryProviderOptions["store"] != true ||
+		request.Options.Compression.SummaryProviderOptions["thinking"].(map[string]any)["type"] != "enabled" {
 		t.Fatal("summary mutated caller configuration")
 	}
 }

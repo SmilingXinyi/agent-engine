@@ -45,6 +45,9 @@ func TestTruncatedCompactionDoesNotBlockTheUserTurn(t *testing.T) {
 			instance := openTest(t, root, protocol.OpenOptions{Provider: fakeProvider(func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
 				if request.Metadata[compressionprot.MetadataPurpose] == compressionprot.PurposeSummary {
 					summaryCalls++
+					if request.Reasoning != nil || request.ProviderOptions["thinking"].(map[string]any)["type"] != "disabled" {
+						t.Fatalf("thinking enabled on attempt %d", summaryCalls)
+					}
 					input := request.Messages[1].Text()
 					budget := *request.MaxOutputTokens
 					if summaryCalls == 1 {
@@ -86,6 +89,16 @@ func TestTruncatedCompactionDoesNotBlockTheUserTurn(t *testing.T) {
 			}
 			if summaryCalls != 2 || instance.History()[0].Text() != scenario.text {
 				t.Fatal("summary retries exceeded budget or original history was lost")
+			}
+			records := journalEvents(t, root, "compression.ndjson")
+			if len(records) != 2 || records[0].RunID == "" || records[0].RunID != records[1].RunID {
+				t.Fatalf("missing retry records: %+v", records)
+			}
+			first, retry := records[0].Data.ModelUsage, records[1].Data.ModelUsage
+			if first == nil || retry == nil || first.RequestID == "" || retry.RequestID == "" || first.RequestID == retry.RequestID ||
+				first.FinishReason != aiprot.FinishLength || first.Usage == nil || first.Usage.ReasoningTokens != originalBudget ||
+				first.MaxOutputTokens == nil || retry.MaxOutputTokens == nil || *first.MaxOutputTokens >= *retry.MaxOutputTokens {
+				t.Fatalf("incorrect attempt diagnostics: %+v, %+v", first, retry)
 			}
 			options := instance.options
 			if err := instance.Close(); err != nil {
@@ -136,7 +149,12 @@ func TestFailedSummaryIsRecordedWithoutReplayingItsResponse(t *testing.T) {
 				t.Fatalf("expected a summary parse error: %+v, %v", result, err)
 			}
 			journal := events(t, root)
-			diagnostic, ended := journal[len(journal)-2], journal[len(journal)-1]
+			ended := journal[len(journal)-1]
+			records := journalEvents(t, root, "compression.ndjson")
+			if len(records) != 1 || records[0].RunID != ended.RunID || journal[len(journal)-2].Type != protocol.UserMessage {
+				t.Fatalf("expected separate compression diagnostics for run %s: %+v", ended.RunID, records)
+			}
+			diagnostic := records[0]
 			metrics := diagnostic.Data.ModelUsage
 			if diagnostic.Type != protocol.ModelUsage || metrics == nil || metrics.Purpose != compressionprot.PurposeSummary ||
 				metrics.ResponseText == nil || *metrics.ResponseText != malformed || metrics.FinishReason != aiprot.FinishStop {
@@ -158,6 +176,9 @@ func TestFailedSummaryIsRecordedWithoutReplayingItsResponse(t *testing.T) {
 			}
 			if _, err := reopened.Execute(t.Context(), "continue after failure"); err != nil {
 				t.Fatal(err)
+			}
+			if records := journalEvents(t, root, "compression.ndjson"); len(records) != 2 || records[0].RunID == records[1].RunID {
+				t.Fatalf("compression journal did not continue after reopen: %+v", records)
 			}
 		})
 	}

@@ -39,6 +39,7 @@ func TestToolResultSummaryRequiresApprovalAndPreservesOriginal(t *testing.T) {
 		modelCalls++
 		input := request.Messages[1].Text()
 		if !approved || request.Metadata[protocol.MetadataPurpose] != protocol.PurposeToolResultSummary ||
+			request.Reasoning != nil || !reflect.DeepEqual(request.ProviderOptions["thinking"], map[string]any{"type": "disabled"}) ||
 			request.ProviderOptions["store"] != false || len(request.Tools) != 0 || *request.MaxOutputTokens > 48 ||
 			compression.MeasureRequest(request)+*request.MaxOutputTokens > window || !strings.Contains(input, "permission denied") ||
 			!strings.Contains(input, "exit_code: 17") || !strings.Contains(input, "src/main.go") || !utf8.ValidString(input) {
@@ -289,6 +290,45 @@ func TestSummaryFailureRetainsHistory(t *testing.T) {
 			report, err := compressor.Compact(context.Background(), protocol.Request{Model: "test", Messages: messages, MaxHistoryRounds: 1})
 			if err == nil || (test.err != nil && !errors.Is(err, failure)) || report.SummarizedRounds != 0 || !reflect.DeepEqual(report.Messages, messages) {
 				t.Fatalf("summary failure changed history: %+v, %v", report, err)
+			}
+		})
+	}
+}
+
+func TestSummaryDisablesThinkingForTheSelectedModel(t *testing.T) {
+	for _, test := range []struct {
+		model         string
+		options, want map[string]any
+		reasoning     *aiprot.ReasoningOptions
+	}{
+		{model: "qwen4-35b-a3b-uncensored", want: map[string]any{"chat_template_kwargs": map[string]any{"enable_thinking": false}}},
+		{model: "vendor/Qwen3", options: map[string]any{"enable_thinking": true}, want: map[string]any{"enable_thinking": false}},
+		{model: "custom", options: map[string]any{
+			"reasoning_effort": "high", "reasoning": map[string]any{"effort": "high"},
+			"chat_template_kwargs": map[string]any{"enable_thinking": true, "other": true},
+		}, want: map[string]any{"chat_template_kwargs": map[string]any{"enable_thinking": false, "other": true}}},
+		{model: "gpt-5.1", want: map[string]any{}, reasoning: &aiprot.ReasoningOptions{Effort: "none"}},
+		{model: "gpt-4o", want: map[string]any{}},
+	} {
+		t.Run(test.model, func(t *testing.T) {
+			keep := 0
+			config := protocol.Config{SummaryModel: test.model, SummaryProviderOptions: test.options, KeepRecentRounds: &keep}
+			original := config.Clone()
+			compressor, err := compression.New(config, func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+				if !reflect.DeepEqual(request.ProviderOptions, test.want) || !reflect.DeepEqual(request.Reasoning, test.reasoning) {
+					t.Fatalf("summary options = %+v, reasoning = %+v", request.ProviderOptions, request.Reasoning)
+				}
+				return summaryResponse(0), nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			report, err := compressor.Compact(t.Context(), protocol.Request{
+				Model: "main", ForceSummary: true, Messages: []aiprot.Message{aiprot.TextMessage(aiprot.RoleUser, "older request")},
+				ProviderOptions: map[string]any{"thinking": map[string]any{"type": "enabled"}},
+			})
+			if err != nil || report.SummarizedRounds != 1 || !reflect.DeepEqual(config, original) {
+				t.Fatalf("unexpected summary or changed configuration: %+v, %v", config, err)
 			}
 		})
 	}
