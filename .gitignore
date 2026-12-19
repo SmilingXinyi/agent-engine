@@ -28,6 +28,9 @@ main.exe
 # Environment variables
 .env
 
+# Local MCP configuration
+/examples/.agents/mcp.json
+
 # Local example execution logs
 /examples/agent-run.log
 /examples/xunlei/*.log

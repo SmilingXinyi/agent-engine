@@ -1,6 +1,6 @@
 # 示例使用说明
 
-所有命令均从仓库根目录运行。手机与桌面示例共用 `examples/.agents/mcp.json` 配置。
+所有命令均从仓库根目录运行。手机与桌面示例共用本地 `examples/.agents/mcp.json` 配置，使用前请自行创建并填写 MCP 服务的连接信息。该文件已加入 `.gitignore`。
 
 ## 迅雷 Agent
 
@@ -76,7 +76,7 @@ go run ./examples/remote-desktop-agent/main.go ./examples/remote-desktop-agent/o
 
 入口读取根目录 `.env` 中的 `AGENT_LLM_MODEL` 和 `AGENT_LLM_BASE_URL`（必填），使用兼容 OpenAI Chat Completions 的模型服务。`AGENT_LLM_API_KEY` 可选，服务需要鉴权时再填写；未提供 Key 时不发送 Authorization 头。模型需支持工具调用；使用桌面截图时还需支持图像输入。进程环境变量优先于 `.env`，也兼容 `AGENT_MODEL`、`AGENT_LLM_TOKEN`。
 
-默认使用 [`examples/.agents/mcp.json`](.agents/mcp.json)，启动 `desktop-agent-remote` 和已启用的 `tiny-image` 图片服务。请确保其中的 MCP 可执行文件路径、`--remote` 地址有效，并且远程桌面服务已经启动。`mobile-mcp` 等无关服务不会启动。
+默认使用本地 `examples/.agents/mcp.json`，启动 `desktop-agent-remote` 和已启用的 `tiny-image` 图片服务。请确保其中的 MCP 可执行文件路径、`--remote` 地址有效，并且远程桌面服务已经启动。`mobile-mcp` 等无关服务不会启动。
 
 `tiny-image` 使用 `examples/tiny-image-mcp-darwin-arm64`，图片存入 `examples/.tiny-image/`（已加入 gitignore）。请从仓库根目录运行。该文件需具有执行权限；首次运行若被 macOS 拦截，需要先允许打开此文件。
 
