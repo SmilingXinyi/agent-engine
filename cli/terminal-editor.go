@@ -14,6 +14,31 @@ import (
 // Bubbline receives this v1 event only after the CLI recognizes Shift+Enter.
 const editorNewlineKey = legacytea.KeyCtrlO
 
+type promptState uint8
+
+const (
+	promptReady promptState = iota
+	promptWorking
+	promptApproval
+	promptQuestion
+	promptError
+)
+
+func (state promptState) appearance() (title, color string) {
+	switch state {
+	case promptWorking:
+		return "Working", "\x1b[94m"
+	case promptApproval:
+		return "Awaiting approval", "\x1b[93m"
+	case promptQuestion:
+		return "Awaiting answer", "\x1b[93m"
+	case promptError:
+		return "Error", "\x1b[91m"
+	default:
+		return "Ready", "\x1b[92m"
+	}
+}
+
 func newEditor(multiline bool) *bubbline.Editor {
 	editor := bubbline.New()
 	editor.NextPrompt = "· "
@@ -35,9 +60,13 @@ func newEditor(multiline bool) *bubbline.Editor {
 // Bubble Tea v2 owns the terminal. Bubbline remains a v1 editor widget.
 type promptModel struct {
 	*bubbline.Editor
+	state        promptState
+	width        int
+	height       int
 	confirmation bool
 	active       bool
 	completed    bool
+	dismissed    bool
 	queued       bool
 	printed      chan struct{}
 }
@@ -46,6 +75,8 @@ type promptPrint struct {
 	text    string
 	printed chan struct{}
 }
+
+type dismissPrompt struct{}
 
 func filterPromptMessage(model tea.Model, message tea.Msg) tea.Msg {
 	if request, ok := message.(promptPrint); ok {
@@ -57,13 +88,51 @@ func filterPromptMessage(model tea.Model, message tea.Msg) tea.Msg {
 
 func (model *promptModel) Init() tea.Cmd { return nil }
 
-func (model *promptModel) View() tea.View { return tea.NewView(model.Editor.View()) }
+func (model *promptModel) View() tea.View {
+	content := "Ctrl+C cancels the turn"
+	if model.Editor != nil {
+		content = model.Editor.View()
+	} else if model.width > 0 && model.width < len(content) {
+		content = "Ctrl+C"
+		if model.width < len(content) {
+			content = ""
+		}
+	}
+	if model.dismissed {
+		content = ""
+	} else if !model.completed && model.width >= 3 && model.height >= 4 {
+		title, color := model.state.appearance()
+		title = title[:min(len(title), model.width-3)]
+		header := "─ " + title + " " + strings.Repeat("─", model.width-len(title)-3)
+		footer := strings.Repeat("─", model.width)
+		const reset = "\x1b[0m"
+		content = color + header + reset + "\n" + content + "\n" + color + footer + reset
+	}
+	view := tea.NewView(content)
+	view.DisableBracketedPasteMode = model.Editor == nil
+	return view
+}
 
 func (model *promptModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	// The renderer has processed the print message before calling Update.
 	if model.printed != nil {
 		close(model.printed)
 		model.printed = nil
+		return model, nil
+	}
+	if _, ok := message.(dismissPrompt); ok {
+		if !model.completed {
+			model.dismissed = true
+		}
+		return model, tea.Quit
+	}
+	if model.dismissed {
+		return model, nil
+	}
+	if size, ok := message.(tea.WindowSizeMsg); ok {
+		model.width, model.height = size.Width, size.Height
+	}
+	if model.Editor == nil {
 		return model, nil
 	}
 	var editorMessage legacytea.Msg
@@ -98,7 +167,11 @@ func (model *promptModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		editorMessage = legacytea.KeyMsg{Type: legacytea.KeyRunes, Runes: []rune(message.Content), Paste: true}
 	case tea.WindowSizeMsg:
-		editorMessage = legacytea.WindowSizeMsg{Width: message.Width, Height: message.Height}
+		height := message.Height
+		if message.Width >= 3 && height >= 4 {
+			height -= 2
+		}
+		editorMessage = legacytea.WindowSizeMsg{Width: message.Width, Height: height}
 	case editorEvent:
 		editorMessage = message.message
 		if _, ok := editorMessage.(editline.InputCompleteMsg); ok {

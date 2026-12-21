@@ -37,7 +37,7 @@ func configure(ctx context.Context, directory string, input io.ReadCloser, outpu
 			if len(changes) == 0 {
 				return false, nil
 			}
-			answer, err := prompts.Read(ctx, "Apply these configuration changes [y/N]? ", false)
+			answer, err := prompts.Read(ctx, "Apply these configuration changes [y/N]? ", false, promptApproval)
 			if errors.Is(err, io.EOF) || errors.Is(err, bubbline.ErrInterrupted) {
 				return false, nil
 			}

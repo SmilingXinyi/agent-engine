@@ -137,7 +137,7 @@ func (input *chatInput) SetHistory(messages []aiprot.Message) {
 	input.editor.SetHistory(prompts)
 }
 
-func (input *chatInput) Read(ctx context.Context, prompt string, multiline bool) (string, error) {
+func (input *chatInput) Read(ctx context.Context, prompt string, multiline bool, state promptState) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -158,12 +158,8 @@ func (input *chatInput) Read(ctx context.Context, prompt string, multiline bool)
 			return line.text, line.err
 		}
 	}
-	line := input.readTerminal(ctx, prompt, multiline, false)
+	line := <-input.startTerminal(ctx, prompt, multiline, false, state).result
 	return line.text, line.err
-}
-
-func (input *chatInput) readTerminal(ctx context.Context, prompt string, multiline, active bool) inputLine {
-	return <-input.startTerminal(ctx, prompt, multiline, active).result
 }
 
 type terminalPrompt struct {
@@ -190,7 +186,7 @@ func (prompt *terminalPrompt) print(text string) bool {
 	}
 }
 
-func (input *chatInput) startTerminal(ctx context.Context, prompt string, multiline, active bool) *terminalPrompt {
+func (input *chatInput) startTerminal(ctx context.Context, prompt string, multiline, active bool, state promptState) *terminalPrompt {
 	editor := input.editor
 	if !multiline {
 		// Approval input has no history and must not inherit a draft or a
@@ -204,10 +200,21 @@ func (input *chatInput) startTerminal(ctx context.Context, prompt string, multil
 	} else {
 		editor.Reset()
 	}
-	model := &promptModel{Editor: editor, confirmation: !multiline, active: active}
+	model := &promptModel{Editor: editor, state: state, confirmation: !multiline, active: active}
+	return input.startPrompt(ctx, model, input.reader)
+}
+
+// A single-loop turn displays its state without consuming stdin. Modal
+// questions can still take ownership of the terminal when the turn needs input.
+func (input *chatInput) startWorking(ctx context.Context) *terminalPrompt {
+	return input.startPrompt(ctx, &promptModel{state: promptWorking}, nil)
+}
+
+func (input *chatInput) startPrompt(ctx context.Context, model *promptModel, reader io.Reader) *terminalPrompt {
+	model.width, model.height, _ = term.GetSize(input.terminalOutput.Fd())
 	program := tea.NewProgram(model,
 		tea.WithContext(ctx),
-		tea.WithInput(input.reader),
+		tea.WithInput(reader),
 		tea.WithOutput(terminalWriter{File: input.terminalOutput, writer: input.output}),
 		tea.WithoutSignalHandler(),
 		tea.WithFilter(filterPromptMessage),
@@ -215,22 +222,28 @@ func (input *chatInput) startTerminal(ctx context.Context, prompt string, multil
 	terminal := &terminalPrompt{program: program, result: make(chan inputLine, 1), done: make(chan struct{})}
 	go func() {
 		defer close(terminal.done)
-		terminal.result <- input.runTerminal(ctx, program, model, multiline, active)
+		terminal.result <- input.runTerminal(ctx, program, model)
 	}()
 	return terminal
 }
 
-func (input *chatInput) runTerminal(ctx context.Context, program *tea.Program, model *promptModel, multiline, active bool) inputLine {
+func (input *chatInput) runTerminal(ctx context.Context, program *tea.Program, model *promptModel) inputLine {
 	_, err := program.Run()
 	editor := model.Editor
-	if multiline {
-		input.keepDraft = (ctx.Err() != nil && !model.completed) || (active && editor.Err == bubbline.ErrInterrupted)
+	if editor != nil && !model.confirmation {
+		input.keepDraft = model.dismissed || (ctx.Err() != nil && !model.completed) || (model.active && editor.Err == bubbline.ErrInterrupted)
 	}
-	if ctx.Err() != nil && (!active || !model.completed) {
+	if model.dismissed {
+		return inputLine{err: context.Canceled}
+	}
+	if ctx.Err() != nil && (!model.active || !model.completed) {
 		return inputLine{err: ctx.Err()}
 	}
 	if err != nil && !model.completed {
 		return inputLine{err: err}
+	}
+	if editor == nil {
+		return inputLine{}
 	}
 	return inputLine{text: editor.Value(), err: editor.Err, queued: model.queued}
 }
@@ -244,12 +257,12 @@ func (input *chatInput) Close() {
 
 // readIdle cancels and joins the active editor before returning on an external
 // signal, so the next phase never competes for stdin or leaves raw mode active.
-func readIdle(ctx context.Context, input *chatInput, signals <-chan os.Signal, prompt string, multiline bool) (string, error) {
+func readIdle(ctx context.Context, input *chatInput, signals <-chan os.Signal, prompt string, multiline bool, state promptState) (string, error) {
 	readCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	result := make(chan inputLine, 1)
 	go func() {
-		text, err := input.Read(readCtx, prompt, multiline)
+		text, err := input.Read(readCtx, prompt, multiline, state)
 		result <- inputLine{text: text, err: err}
 	}()
 	select {
@@ -281,7 +294,7 @@ func terminalConfirmation(input *chatInput, output io.Writer) func(context.Conte
 		if writeErr != nil {
 			return loopprot.ToolConfirmationDecision{}, writeErr
 		}
-		text, err := input.Read(ctx, "Approve [y/N]: ", false)
+		text, err := input.Read(ctx, "Approve [y/N]: ", false, promptApproval)
 		if err != nil {
 			return loopprot.ToolConfirmationDecision{}, err
 		}
@@ -317,7 +330,7 @@ func terminalQuestion(input *chatInput, output io.Writer, display *runDisplay) t
 			prompt = "Answer (number or text): "
 		}
 		for {
-			answer, err := input.Read(ctx, prompt, false)
+			answer, err := input.Read(ctx, prompt, false, promptQuestion)
 			if err != nil {
 				return "", err
 			}

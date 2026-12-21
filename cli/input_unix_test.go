@@ -108,7 +108,7 @@ func terminalRead(t *testing.T, input *chatInput, ctx context.Context, prompt st
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		text, err := input.Read(ctx, prompt, multiline)
+		text, err := input.Read(ctx, prompt, multiline, promptReady)
 		result <- inputLine{text: text, err: err}
 	}()
 	t.Cleanup(func() {
@@ -371,7 +371,7 @@ func TestTerminalPrintKeepsActiveDraft(t *testing.T) {
 	input := newChatInput(slave, slave)
 	t.Cleanup(input.Close)
 	ctx, cancel := context.WithCancel(t.Context())
-	prompt := input.startTerminal(ctx, "running> ", true, true)
+	prompt := input.startTerminal(ctx, "running> ", true, true, promptWorking)
 	t.Cleanup(func() {
 		cancel()
 		waitForTerminalExit(t, prompt.done)

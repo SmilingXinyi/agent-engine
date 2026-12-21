@@ -19,14 +19,15 @@ import (
 )
 
 type chatTurns struct {
-	mode      protocol.LoopMode
-	model     string
-	models    []string
-	pickModel bool
-	queue     []string
-	unapplied []string
-	paused    bool
-	output    io.Writer
+	mode        protocol.LoopMode
+	promptState promptState
+	model       string
+	models      []string
+	pickModel   bool
+	queue       []string
+	unapplied   []string
+	paused      bool
+	output      io.Writer
 }
 
 type promptSource uint8
@@ -99,7 +100,7 @@ func (turns *chatTurns) chooseModel(ctx context.Context, prompts *chatInput, sig
 		fmt.Fprintf(turns.output, "  %d. %s%s\n", index+1, terminalText(model, 120, false), current)
 	}
 	for {
-		answer, err := readIdle(ctx, prompts, signals, "Model (number or ID, Enter to keep current): ", false)
+		answer, err := readIdle(ctx, prompts, signals, "Model (number or ID, Enter to keep current): ", false, promptQuestion)
 		if err != nil {
 			return err
 		}
@@ -133,8 +134,13 @@ func (turns *chatTurns) nextQueued() (turnPrompt, bool) {
 }
 
 func (turns *chatTurns) afterTurn(prompt turnPrompt, completion turnCompletion) {
+	turns.promptState = promptReady
 	if completion.completedNormally() {
 		return
+	}
+	cancelled := completion.interrupted || errors.Is(completion.err, context.Canceled) || errors.Is(completion.err, bubbline.ErrInterrupted)
+	if !cancelled && completion.result.StopReason != loopprot.StopWithdrawn {
+		turns.promptState = promptError
 	}
 	if completion.result.RunID == "" {
 		switch prompt.source {
@@ -191,11 +197,15 @@ func (turns *chatTurns) run(ctx context.Context, instance *workspace.Workspace, 
 	var inputErr error
 	var interrupted, exiting bool
 	startComposer := func() {
-		if options.Steering == nil || interrupted || composer != nil || modal != nil {
+		if prompts.editor == nil || interrupted || composer != nil || modal != nil {
 			return
 		}
 		readCtx, stop := context.WithCancel(runCtx)
-		activePrompt = prompts.startTerminal(readCtx, "[running] Enter steers · Tab queues > ", true, true)
+		if options.Steering != nil {
+			activePrompt = prompts.startTerminal(readCtx, "Enter steers · Tab queues > ", true, true, promptWorking)
+		} else {
+			activePrompt = prompts.startWorking(readCtx)
+		}
 		cancelComposer, composer = stop, activePrompt.result
 	}
 	interrupt := func(exit bool) {
@@ -216,13 +226,16 @@ func (turns *chatTurns) run(ctx context.Context, instance *workspace.Workspace, 
 			inputErr = line.err
 			interrupt(true)
 		default:
-			turns.activeInput(options.Steering, line, &lateSteering, func() { interrupt(true) })
+			if options.Steering != nil {
+				turns.activeInput(options.Steering, line, &lateSteering, func() { interrupt(true) })
+			}
 		}
 	}
 	stopComposer := func() {
 		if composer != nil {
-			cancelComposer()
+			activePrompt.program.Send(dismissPrompt{})
 			line := <-composer
+			cancelComposer()
 			composer, activePrompt = nil, nil
 			handleLine(line)
 		}
@@ -265,8 +278,8 @@ func (turns *chatTurns) run(ctx context.Context, instance *workspace.Workspace, 
 		case <-modal:
 			modal = nil
 		case signal := <-signals:
-			interrupt(signal == syscall.SIGTERM)
 			stopComposer()
+			interrupt(signal == syscall.SIGTERM)
 		case <-ctx.Done():
 			cancel()
 			stopComposer()

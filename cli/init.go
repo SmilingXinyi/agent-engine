@@ -65,7 +65,7 @@ func selectBuiltinTools(ctx context.Context, groups []protocol.BuiltinToolGroup,
 		if _, err := io.WriteString(output, menu.String()); err != nil {
 			return nil, err
 		}
-		answer, err := readIdle(ctx, prompts, signals, "Toggle tools: ", false)
+		answer, err := readIdle(ctx, prompts, signals, "Toggle tools: ", false, promptQuestion)
 		if errors.Is(err, io.EOF) || errors.Is(err, bubbline.ErrInterrupted) {
 			return nil, errors.New("workspace initialization canceled")
 		}

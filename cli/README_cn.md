@@ -72,6 +72,8 @@ agent-engine chat
 | `/steer retry` | 逐条重发未交付的引导 |
 | `/exit` | 关闭会话，释放 MCP 连接和工作区锁 |
 
+交互终端的输入框会根据 Ready（等待输入）、Working（执行中）、Awaiting approval（等待审批）、Awaiting answer（等待回答）和 Error（执行失败）显示彩色边框，并适应终端宽度。单循环执行时显示只读的 Working 状态，双循环执行时可以继续输入。管道输入输出使用纯文本。
+
 默认使用单循环。在 `.agents/workspace.yaml` 设置 `loopMode: dual`，或在会话中输入 `/loop dual`。交互终端中，双循环运行时按 Enter 引导当前轮，按 Tab 将消息加入队列。引导会在当前模型请求和工具批次完成后交给同一轮的下一次模型请求。当前轮正常结束后，队列按提交顺序逐轮执行。
 
 `/model` 会列出工作区配置的模型和当前服务的兼容预设。输入编号或模型 ID 可选择，直接回车保留当前模型。也可用 `/model deepseek-v4-pro` 直接选择可用模型。选择从下一轮生效，沿用对话历史，有效期到 CLI 退出。双循环运行中输入 `/model` 会在本轮结束后打开选择列表。

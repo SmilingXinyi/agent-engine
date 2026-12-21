@@ -72,6 +72,8 @@ When a tool result exceeds the context window, choose `1. Yes` to summarize and 
 | `/steer retry` | Resend one unapplied steering message |
 | `/exit` | Close the session and release MCP connections and the workspace lock |
 
+The interactive terminal shows a colored, width-adaptive input border for Ready, Working, Awaiting approval, Awaiting answer, and Error. Single-loop turns show a read-only Working status, while dual-loop turns allow input during execution. Piped input and output use plain text.
+
 Single loop is the default. Set `loopMode: dual` in `.agents/workspace.yaml` or enter `/loop dual` during a session. While a dual-mode turn runs in an interactive terminal, Enter steers it and Tab queues a new turn. Steering reaches the next model request in the same turn after the current request and tool batch finish. Queued turns run in submission order after normal completion.
 
 `/model` lists the configured model and compatible presets on the current service. Enter a number or model ID to select it, or press Enter to keep the current model. `/model deepseek-v4-pro` selects that model directly when available. The selection applies from the next turn, retains the conversation, and lasts until the CLI exits. During an active dual turn, the picker opens once the turn ends.

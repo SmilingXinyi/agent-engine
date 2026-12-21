@@ -137,7 +137,7 @@ func (turns *chatTurns) readPrompt(ctx context.Context, instance *workspace.Work
 		if queued, ok := turns.nextQueued(); ok {
 			return queued, nil
 		}
-		text, err := readIdle(ctx, prompts, signals, "> ", true)
+		text, err := readIdle(ctx, prompts, signals, "> ", true, turns.promptState)
 		if err != nil {
 			return turnPrompt{}, err
 		}
@@ -188,7 +188,7 @@ func (turns *chatTurns) readPrompt(ctx context.Context, instance *workspace.Work
 			}
 		case "/reset":
 			fmt.Fprintln(turns.output, "Reset current context (audit history is retained)?")
-			reply, err := readIdle(ctx, prompts, signals, "Reset [y/N]: ", false)
+			reply, err := readIdle(ctx, prompts, signals, "Reset [y/N]: ", false, promptApproval)
 			if errors.Is(err, bubbline.ErrInterrupted) {
 				continue
 			}

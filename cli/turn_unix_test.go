@@ -65,6 +65,44 @@ func TestTTYWithdrawAtCompressionPrompt(t *testing.T) {
 	awaitChatExit(t, finished)
 }
 
+func TestTTYChatSingleShowsWorkingAndErrorThenReady(t *testing.T) {
+	t.Setenv("NO_COLOR", "0")
+	root := project(t)
+	master, slave, transcript := terminalPair(t)
+	allowFailure := make(chan struct{})
+	options := protocol.OpenOptions{Provider: cliProvider(func(ctx context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+		if request.Messages[len(request.Messages)-1].Text() == "fail this turn" {
+			select {
+			case <-allowFailure:
+				return aiprot.ModelResponse{}, errors.New("simulated failure")
+			case <-ctx.Done():
+				return aiprot.ModelResponse{}, ctx.Err()
+			}
+		}
+		return aiprot.ModelResponse{Message: aiprot.TextMessage(aiprot.RoleAssistant, "recovered")}, nil
+	})}
+	finished := startTTYChat(t, root, options, slave)
+	transcript.wait(t, "\x1b[92m")
+	transcript.wait(t, "Ready")
+	transcript.wait(t, ">\r\n")
+	mark := transcript.mark()
+	typeKeys(t, master, "fail this turn\r")
+	transcript.waitAfter(t, mark, "\x1b[94m")
+	mark = transcript.waitAfter(t, mark, "Working")
+	transcript.waitAfter(t, mark, "Ctrl+C cancels the turn")
+	close(allowFailure)
+	mark = transcript.waitAfter(t, mark, "[run] execution failed")
+	transcript.waitAfter(t, mark, "\x1b[91m")
+	mark = transcript.waitAfter(t, mark, "Error")
+	transcript.waitAfter(t, mark, ">\r\n")
+	typeKeys(t, master, "recover\r")
+	mark = transcript.waitAfter(t, mark, "[run] model reply ended")
+	mark = transcript.waitAfter(t, mark, "Ready")
+	transcript.waitAfter(t, mark, ">\r\n")
+	typeKeys(t, master, "/exit\r")
+	awaitChatExit(t, finished)
+}
+
 func TestTTYChatDualQueuesAndSteersAcrossToolPrompts(t *testing.T) {
 	root := project(t)
 	if err := os.WriteFile(filepath.Join(root, ".agents/tools.yaml"), []byte("builtinTools: {write_file: {}, ask_user: {}}\n"), 0600); err != nil {
@@ -109,6 +147,7 @@ func TestTTYChatDualQueuesAndSteersAcrossToolPrompts(t *testing.T) {
 		return aiprot.ModelResponse{Message: aiprot.TextMessage(aiprot.RoleAssistant, "finished")}, nil
 	})}
 	finished := startTTYChat(t, root, options, slave)
+	transcript.wait(t, "Ready")
 	transcript.wait(t, ">\r\n")
 	mark := transcript.mark()
 	typeKeys(t, master, "/loop dual\r")
@@ -117,24 +156,27 @@ func TestTTYChatDualQueuesAndSteersAcrossToolPrompts(t *testing.T) {
 	mark = transcript.mark()
 	typeKeys(t, master, "initial\r")
 	first := awaitChatRequest(t, requests)
+	transcript.waitAfter(t, mark, "Working")
 	transcript.waitAfter(t, mark, "Tab queues >")
 	mark = transcript.mark()
 	typeKeys(t, master, "queued first\t")
-	transcript.waitAfter(t, mark, "[queue] 1 pending")
+	mark = transcript.waitAfter(t, mark, "[queue] 1 pending")
 	transcript.waitAfter(t, mark, "Tab queues >")
 	mark = transcript.mark()
 	typeKeys(t, master, "queued second\t")
-	transcript.waitAfter(t, mark, "[queue] 2 pending")
+	mark = transcript.waitAfter(t, mark, "[queue] 2 pending")
 	transcript.waitAfter(t, mark, "Tab queues >")
 	mark = transcript.mark()
 	typeKeys(t, master, "correct the draft")
 	transcript.waitAfter(t, mark, "correct the draft")
 	close(allowTools)
+	transcript.waitAfter(t, mark, "Awaiting approval")
 	transcript.waitAfter(t, mark, "Approve [y/N]:")
 	if _, err := os.Stat(filepath.Join(root, "note")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("tool ran before approval: %v", err)
 	}
 	typeKeys(t, master, "y\r")
+	transcript.waitAfter(t, mark, "Awaiting answer")
 	transcript.waitAfter(t, mark, "Answer (number or text):")
 	mark = transcript.mark()
 	const followUp = "这两种格式有什么区别？"
