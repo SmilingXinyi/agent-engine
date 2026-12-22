@@ -58,6 +58,8 @@ The model reads the guide on demand and uses the session's enabled tools and app
 
 Commands default to the current directory. Place options before the directory argument. Each turn shows why it ended and how much time went to the model, tools, and user input. Model replies appear as complete messages. `[tokens]` shows the estimated context size of the last ordinary request and provider usage excluding compression. When compression runs, `[compression]` lists its call count, duration, and provider usage. See `.agents/state/compression.ndjson` for individual calls.
 
+`[tool]` estimates the tokens in each call and result. `[tokens]` breaks out tool definitions within the context estimate. Use `--verbose` to see the system prompt when history is empty. Ctrl+C during execution keeps the conversation available for your next prompt. The latest turn has a [local diagnostic trace](../workspace/README.md) in `.agents/state/turns/latest.ndjson`. It includes plaintext authentication headers and raw bodies. Keep it private.
+
 When a tool result exceeds the context window, choose `1. Yes` to summarize and continue, `2. No` to stop and keep the turn, or `3. Withdraw this turn` to remove the turn's prompts, replies and tool results from future requests and `/history`. Withdrawal preserves the audit log and leaves completed tool actions in place.
 
 | In chat | Purpose |

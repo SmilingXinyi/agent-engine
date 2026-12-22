@@ -52,11 +52,14 @@ type Workspace struct {
 	stopLifetime    context.CancelFunc
 	runCancel       context.CancelFunc
 	runDone         chan struct{}
-	checkpoint      *contextCheckpoint
-	checkpointErr   error
-	closed          bool
-	closeOnce       sync.Once
-	closeErr        error
+	// Last main model input and the journal position just before its response.
+	lastInput      []aiprot.Message
+	lastInputCount int
+	checkpoint     *contextCheckpoint
+	checkpointErr  error
+	closed         bool
+	closeOnce      sync.Once
+	closeErr       error
 }
 
 // Open loads a fixed configuration snapshot and explicitly starts its MCP
@@ -156,11 +159,14 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 			err = errors.Join(err, workspace.Close())
 		}
 	}()
-	if err := workspace.registerSubagents(provider, roles); err != nil {
-		return nil, err
-	}
 	workspace.history, err = openHistory(filepath.Join(state, "history.ndjson"), options.Warn)
 	if err != nil {
+		return nil, err
+	}
+	if client, ok := provider.(*openai.Provider); ok {
+		provider = client.WithHTTPTrace(workspace.history.trace.httpAttempt)
+	}
+	if err := workspace.registerSubagents(provider, roles); err != nil {
 		return nil, err
 	}
 	if runID := workspace.history.runID(); runID != "" {
@@ -203,23 +209,41 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 	if len(workspace.subagents) > 0 {
 		workspace.system += "\n\n" + delegationInstructions
 	}
-	guardRequest := func(ctx context.Context, _ aiprot.RequestInfo) error {
-		return errors.Join(ctx.Err(), workspace.history.healthy(), workspace.compressionLog.poison)
+	guardRequest := func(ctx context.Context, info aiprot.RequestInfo) error {
+		if err := errors.Join(ctx.Err(), workspace.history.healthy(), workspace.compressionLog.poison); err != nil {
+			return err
+		}
+		if info.Request.Metadata[loopprot.MetadataRunID] != "" && slices.ContainsFunc(info.Request.Messages, compressionprot.IsCompactedMessage) {
+			workspace.lastInput = info.Request.Messages
+			workspace.lastInputCount = len(workspace.history.messages)
+		}
+		return workspace.history.trace.request(ctx, info)
 	}
-	recordResponse := func(_ context.Context, info aiprot.ResponseInfo) error {
+	recordResponse := func(ctx context.Context, info aiprot.ResponseInfo) error {
+		workspace.history.trace.response(ctx, info)
 		purpose := info.Request.Metadata[compressionprot.MetadataPurpose]
 		if info.Request.Metadata[protocol.GuardianMetadataKey] != "" {
 			purpose = "guardian"
 		}
-		hasMessage := purpose == "" && info.Error == nil && len(info.Response.Message.Parts) > 0
+		message := info.Response.Message
+		if info.Error != nil {
+			// A cancelled response may contain a usable text prefix but also
+			// incomplete tool arguments. Never replay those calls.
+			message = aiprot.Message{}
+			if purpose == "" && cancelled(info.Error) && info.Response.Message.Text() != "" {
+				message = aiprot.TextMessage(aiprot.RoleAssistant, info.Response.Message.Text())
+			}
+		}
+		hasMessage := purpose == "" && len(message.Parts) > 0
 		hasUsage := info.Response.Usage != (aiprot.Usage{})
 		if purpose == "" && !hasMessage && !hasUsage && info.Error == nil && info.Response.FinishReason == "" {
 			return nil
 		}
 		modelUsage := protocol.ModelUsageData{
 			Model: info.Request.Model, RequestID: info.RequestID, Purpose: purpose,
-			ContextTokensEstimate: compression.MeasureRequest(info.Request),
-			FinishReason:          info.Response.FinishReason,
+			ContextTokensEstimate:        compression.MeasureRequest(info.Request),
+			ToolDefinitionTokensEstimate: compression.MeasureRequest(aiprot.ModelRequest{Tools: info.Request.Tools}),
+			FinishReason:                 info.Response.FinishReason,
 		}
 		if hasUsage {
 			modelUsage.Usage = &info.Response.Usage
@@ -243,7 +267,6 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 		if !hasMessage {
 			return workspace.history.append(protocol.ModelUsage, runID, data)
 		}
-		message := info.Response.Message.Clone()
 		if message.Role == "" {
 			message.Role = aiprot.RoleAssistant
 		}
@@ -353,7 +376,11 @@ func (workspace *Workspace) ExecuteTurn(ctx context.Context, prompt string, opti
 		workspace.mu.Unlock()
 	}()
 	workspace.turnPrompts = []string{prompt}
-	defer func() { workspace.turnPrompts = nil }()
+	defer func() {
+		workspace.history.trace.finish(workspace.warn)
+		workspace.turnPrompts = nil
+		workspace.lastInput = nil
+	}()
 	var currentCallID string
 	delegations := 0
 	tools := make([]loopprot.Tool, len(workspace.tools))
@@ -383,7 +410,12 @@ func (workspace *Workspace) ExecuteTurn(ctx context.Context, prompt string, opti
 	onStart, onToolStart, onToolEnd := hooks.OnRunStart, hooks.OnToolStart, hooks.OnToolEnd
 	onSteering := hooks.OnSteering
 	hooks.OnRunStart = func(ctx context.Context, info loopprot.RunStartInfo) error {
-		if err := workspace.history.append(protocol.RunStarted, info.RunID, protocol.EventData{}); err != nil {
+		workspace.history.trace.start(workspace.root, info)
+		var start protocol.EventData
+		if len(workspace.history.messages) == 0 {
+			start.SystemPrompt = workspace.system
+		}
+		if err := workspace.history.append(protocol.RunStarted, info.RunID, start); err != nil {
 			return err
 		}
 		message := aiprot.TextMessage(aiprot.RoleUser, prompt)
@@ -444,6 +476,7 @@ func (workspace *Workspace) ExecuteTurn(ctx context.Context, prompt string, opti
 			data.Error = historyError(err)
 			if result.StopReason != loopprot.StopWithdrawn {
 				data.StopReason = loopprot.StopError
+				data.Cancelled = cancelled(err)
 			}
 		}
 		if endErr := workspace.history.append(protocol.RunEnded, runID, data); endErr != nil {
@@ -451,9 +484,18 @@ func (workspace *Workspace) ExecuteTurn(ctx context.Context, prompt string, opti
 		}
 		if err == nil && result.StopReason == loopprot.StopNatural {
 			err = workspace.saveContextCheckpoint(runID, result.ContextMessages)
+		} else if data.Cancelled && workspace.lastInput != nil {
+			// The loop may omit a failed step from ContextMessages. Recover the
+			// committed suffix, including any repaired tool batch, exactly once.
+			messages := append(workspace.lastInput, workspace.history.snapshotAfter(workspace.lastInputCount)...)
+			err = errors.Join(err, workspace.saveContextCheckpoint(runID, messages))
 		}
 	}
 	return result, err
+}
+
+func cancelled(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 func (workspace *Workspace) confirmToolResultCompression(ctx context.Context, info compressionprot.ToolResultCompressionInfo) (bool, error) {

@@ -134,25 +134,35 @@ type Event struct {
 
 // ModelUsageData describes a single model response and its diagnostics.
 type ModelUsageData struct {
-	Model                 string              `json:"model"`
-	RequestID             string              `json:"request_id"`
-	ContextTokensEstimate int                 `json:"context_tokens_estimate"`
-	MaxOutputTokens       *int                `json:"max_output_tokens,omitempty"`
-	DurationMS            int64               `json:"duration_ms,omitempty"`
-	Purpose               string              `json:"purpose,omitempty"`
-	Usage                 *aiprot.Usage       `json:"usage,omitempty"`
-	FinishReason          aiprot.FinishReason `json:"finish_reason,omitempty"`
+	Model                        string              `json:"model"`
+	RequestID                    string              `json:"request_id"`
+	ContextTokensEstimate        int                 `json:"context_tokens_estimate"`
+	ToolDefinitionTokensEstimate int                 `json:"tool_definition_tokens_estimate,omitempty"`
+	MaxOutputTokens              *int                `json:"max_output_tokens,omitempty"`
+	DurationMS                   int64               `json:"duration_ms,omitempty"`
+	Purpose                      string              `json:"purpose,omitempty"`
+	Usage                        *aiprot.Usage       `json:"usage,omitempty"`
+	FinishReason                 aiprot.FinishReason `json:"finish_reason,omitempty"`
 	// ResponseText records internal or failed calls without adding them to conversation history.
 	ResponseText *string `json:"response_text,omitempty"`
 	Error        string  `json:"error,omitempty"`
 }
 
+// ToolUsageData estimates the call part and the original result message before compression.
+type ToolUsageData struct {
+	CallTokensEstimate   int `json:"call_tokens_estimate"`
+	ResultTokensEstimate int `json:"result_tokens_estimate"`
+}
+
 type EventData struct {
-	ModelUsage *ModelUsageData     `json:"model_usage,omitempty"`
-	Message    *aiprot.Message     `json:"message,omitempty"`
-	ToolCallID string              `json:"tool_call_id,omitempty"`
-	StopReason loopprot.StopReason `json:"stop_reason,omitempty"`
-	Error      string              `json:"error,omitempty"`
+	SystemPrompt string              `json:"system_prompt,omitempty"`
+	ToolUsage    *ToolUsageData      `json:"tool_usage,omitempty"`
+	Cancelled    bool                `json:"cancelled,omitempty"`
+	ModelUsage   *ModelUsageData     `json:"model_usage,omitempty"`
+	Message      *aiprot.Message     `json:"message,omitempty"`
+	ToolCallID   string              `json:"tool_call_id,omitempty"`
+	StopReason   loopprot.StopReason `json:"stop_reason,omitempty"`
+	Error        string              `json:"error,omitempty"`
 }
 
 // ConfigChange describes a validated change to a workspace configuration file.

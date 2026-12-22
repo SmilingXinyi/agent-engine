@@ -58,6 +58,8 @@ agent-engine chat
 
 目录默认为当前目录。选项放在目录参数前。每轮会显示停止原因、模型与工具耗时、等待用户耗时及 token 用量。模型回复以完整消息显示。`[tokens]` 显示主请求的上下文估算和本轮除压缩外的供应商用量。发生压缩时，`[compression]` 单列调用次数、耗时和供应商用量。逐次记录见 `.agents/state/compression.ndjson`。
 
+`[tool]` 分别估算每次调用和结果的 token 数，`[tokens]` 单列上下文中工具定义的估算值。使用 `--verbose` 可在无历史时查看系统提示词。执行中按 Ctrl+C 取消后可直接发送下一条消息继续。最新一轮的[诊断记录](../workspace/README_cn.md#ndjson-与中断恢复)保存在 `.agents/state/turns/latest.ndjson`，包含明文认证头和原始请求、响应。
+
 工具结果超出上下文窗口时，选 `1. Yes` 压缩并继续，选 `2. No` 停止并保留本轮，选 `3. Withdraw this turn` 撤回整轮。撤回后，后续请求和 `/history` 都不再包含本轮输入、回复和工具结果。审计日志仍保留，已执行的工具操作不会回滚。
 
 | 对话命令 | 用途 |

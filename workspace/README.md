@@ -18,6 +18,7 @@ For existing projects, convert `workspace.json` and `tools.json` to the correspo
   state/
     history.ndjson
     compression.ndjson
+    turns/latest.ndjson
     workspace.lock
 ~~~
 
@@ -84,7 +85,17 @@ New model messages include the model, request ID, estimated context size, finish
 
 With compression enabled, each summary call, including retries, writes a `model_usage` event to `.agents/state/compression.ndjson`. The journals have independent sequence numbers and share `run_id`. The compression log records `conversation_summary` or `tool_result_summary` in `data.model_usage.purpose`. Tool summaries also include `data.tool_call_id`. Output budgets, finish reasons and response text remain available even when the provider omits token usage. Conversation replay skips these diagnostics. The Go API's `Result.Usage` includes compression usage.
 
-User input is synced before model calls; model responses before dispatch; tool starts after approval and before execution; results immediately after return. Each event appends only new data. Write or sync failure prevents further calls until reopening. Model configuration, authentication headers and credentials are not serialized; user/model text and tool output are stored as supplied.
+With empty history, including after `/reset`, `run_started.data.system_prompt` records the system prompt. Replay builds the current prompt afresh. The context estimate includes `model_usage.tool_definition_tokens_estimate`. Each `tool_result.data.tool_usage` estimates the call part including its arguments and the original result message before compression. Keep these estimates separate from billed provider usage.
+
+Only the latest turn is traced in `.agents/state/turns/latest.ndjson`. Its opening `context` holds the system prompt, effective history (possibly compacted) and user input. Once written, it atomically replaces the previous file. Steering, calls and tool results follow through `run_ended`, including cancellation, failure and withdrawal. Reset leaves this file in place. Replay ignores it and failures go to `Warn`.
+
+Match `request`, `http_attempt` and `response` by `request_id`. SDK records include provider options, raw results and parsed messages. The OpenAI adapter captures each HTTP attempt including retries, method, URL, request and response headers and bodies, status and errors. Bodies reflect what the HTTP client read within existing response limits. Interrupted reads may be partial. Non-UTF-8 responses use `response_body_base64`. Other injected providers supply only SDK-visible data.
+
+**Keep the trace private.** This file uses mode `0600` and contains unredacted Authorization headers, cookies, prompts and tool output.
+
+Cancelled or timed-out turns set `run_ended.data.cancelled`. Follow-ups and reopened sessions retain committed inputs, tool results, any partial assistant text returned by the provider and the compacted context used in the last main request. Incomplete calls are never executed. Explicit withdrawal still removes the turn from conversation history.
+
+User input is synced before model calls; model responses before dispatch; tool starts after approval and before execution; results immediately after return. Each event appends only new data. Write or sync failure prevents further calls until reopening. The replay journal omits model configuration and authentication headers. User/model text and tool output are stored as supplied.
 
 Replay truncates an uncommitted final fragment without a newline and reports the repair. Corrupt interior records, unknown versions or invalid ordering fail without overwriting history. When compression is enabled, `.agents/state/context-checkpoint.json` saves the summary, recent context and journal position after a completed run. Later requests, including after reopening, use the checkpoint and newer messages. The journal remains available for `/history` and recovery. If the checkpoint is invalid, restore it or use `/reset` to start a fresh conversation.
 

@@ -163,7 +163,10 @@ func (workspace *Workspace) registerSubagents(provider aiprot.Provider, roles []
 		return nil
 	}
 	// The child client has no hooks that write into the parent's pending turn.
-	child := agent.New(ai.NewClient(provider, aiprot.Hooks{}))
+	child := agent.New(ai.NewClient(provider, aiprot.Hooks{
+		OnRequest:  []aiprot.RequestHook{workspace.history.trace.request},
+		OnResponse: []aiprot.ResponseHook{workspace.history.trace.response},
+	}))
 	workspace.subagents = make(map[string]bool, len(roles))
 	for _, role := range roles {
 		if err := workspace.prepareRiskFields(role.request.Tools); err != nil {

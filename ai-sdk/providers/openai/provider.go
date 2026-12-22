@@ -85,6 +85,7 @@ type Provider struct {
 	httpClient        *http.Client
 	retry             RetryPolicy
 	onAttempt         func(context.Context, AttemptInfo) error
+	observeHTTP       func(HTTPAttempt)
 	maxResponseBytes  int64
 	maxStreamBytes    int64
 	maxEventBytes     int64

@@ -263,7 +263,8 @@ func TestChatConfirmationHistoryAndReset(t *testing.T) {
 	if err != nil || string(content) != "hello" {
 		t.Fatalf("content=%s err=%v", content, err)
 	}
-	if !strings.Contains(output.String(), "Execute write_file") || !strings.Contains(output.String(), "Context reset.") {
+	if !strings.Contains(output.String(), "Execute write_file") || !strings.Contains(output.String(), "Context reset.") ||
+		!strings.Contains(output.String(), "tokens ~") || !strings.Contains(output.String(), "tool definitions ~") || strings.Contains(output.String(), "[system]") {
 		t.Fatal(output.String())
 	}
 	reopened, err := workspace.Open(t.Context(), root, options)
@@ -430,12 +431,15 @@ func TestInterruptCancelsRunThenAcceptsNextPrompt(t *testing.T) {
 	output := &observingWriter{updates: make(chan string, 50)}
 	started := make(chan struct{})
 	requests := 0
-	options := protocol.OpenOptions{Provider: cliProvider(func(ctx context.Context, _ aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+	options := protocol.OpenOptions{Provider: cliProvider(func(ctx context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
 		requests++
 		if requests == 1 {
 			close(started)
 			<-ctx.Done()
 			return aiprot.ModelResponse{}, ctx.Err()
+		}
+		if len(request.Messages) != 3 || request.Messages[1].Text() != "first" || request.Messages[2].Text() != "second" {
+			t.Errorf("lost cancelled prompt: %+v", request.Messages)
 		}
 		return aiprot.ModelResponse{Message: aiprot.TextMessage(aiprot.RoleAssistant, "continued")}, nil
 	})}
@@ -809,5 +813,19 @@ func TestToolLabelForLegacyShellCall(t *testing.T) {
 	call := aiprot.ToolCall{Name: "shell", Arguments: json.RawMessage(`{"command":"git status"}`)}
 	if label := toolLabel(call); label != "shell - git" {
 		t.Fatalf("legacy shell label = %q", label)
+	}
+}
+
+func TestVerboseSystemPromptOnlyWithEmptyHistory(t *testing.T) {
+	var output bytes.Buffer
+	options := protocol.OpenOptions{Provider: cliProvider(func(context.Context, aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+		return aiprot.ModelResponse{Message: aiprot.TextMessage(aiprot.RoleAssistant, "done")}, nil
+	})}
+	input := io.NopCloser(strings.NewReader("first\nsecond\n/reset\ny\nfresh\n/exit\n"))
+	if err := chat(t.Context(), project(t), options, input, &lockedWriter{writer: &output}, nil, chatDisplayOptions{verbose: true}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(output.String(), "[system] You are a local workspace assistant.") != 2 {
+		t.Fatal(output.String())
 	}
 }

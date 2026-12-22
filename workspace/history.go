@@ -15,6 +15,7 @@ import (
 	agentprot "github.com/SmilingXinyi/agent-engine/agent/protocol"
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
+	"github.com/SmilingXinyi/agent-engine/compression"
 	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
 
@@ -35,7 +36,8 @@ type journal struct {
 }
 
 type history struct {
-	mu sync.Mutex
+	mu    sync.Mutex
+	trace turnTrace
 	journal
 	lastReset     uint64
 	completedRuns map[uint64]completedRun
@@ -130,6 +132,15 @@ func (history *history) validate(event protocol.Event) error {
 		return fmt.Errorf("history event has no timestamp")
 	}
 	data := event.Data
+	if data.SystemPrompt != "" && (event.Type != protocol.RunStarted || len(history.messages) != 0) {
+		return fmt.Errorf("unexpected system prompt")
+	}
+	if data.ToolUsage != nil && (event.Type != protocol.ToolResult || data.ToolUsage.CallTokensEstimate < 0 || data.ToolUsage.ResultTokensEstimate < 0) {
+		return fmt.Errorf("invalid tool usage")
+	}
+	if data.Cancelled && (event.Type != protocol.RunEnded || data.StopReason != loopprot.StopError) {
+		return fmt.Errorf("unexpected cancellation")
+	}
 	if data.ModelUsage != nil && event.Type != protocol.ModelMessage && event.Type != protocol.ModelUsage {
 		return fmt.Errorf("unexpected model usage data")
 	}
@@ -248,11 +259,11 @@ func (history *history) apply(event protocol.Event) {
 			history.order = nil
 		}
 	case protocol.RunEnded:
-		switch event.Data.StopReason {
-		case loopprot.StopWithdrawn:
+		switch {
+		case event.Data.StopReason == loopprot.StopWithdrawn:
 			clear(history.messages[history.runStart:])
 			history.messages = history.messages[:history.runStart]
-		case loopprot.StopNatural:
+		case event.Data.StopReason == loopprot.StopNatural || event.Data.Cancelled:
 			history.completedRuns[event.Sequence] = completedRun{runID: event.RunID, messageCount: len(history.messages)}
 		}
 		history.active = ""
@@ -273,10 +284,21 @@ func (history *history) append(kind protocol.EventType, runID string, data proto
 	if err := history.validate(event); err != nil {
 		return err
 	}
+	if kind == protocol.ToolResult {
+		result := event.Data.Message.Parts[0].ToolResult
+		call := history.pending[result.ToolCallID].call
+		usage := &protocol.ToolUsageData{}
+		usage.CallTokensEstimate, usage.ResultTokensEstimate = compression.MeasureTool(call, *result)
+		event.Data.ToolUsage = usage
+	}
 	if err := history.write(event); err != nil {
 		return err
 	}
 	history.apply(event)
+	switch kind {
+	case protocol.UserMessage, protocol.ToolStarted, protocol.ToolResult, protocol.RunEnded:
+		history.trace.write(event)
+	}
 	return nil
 }
 

@@ -38,7 +38,14 @@ func (provider *Provider) send(ctx context.Context, body []byte, streaming bool)
 		for name, value := range provider.headers {
 			request.Header.Set(name, value)
 		}
-		response, transportErr := provider.httpClient.Do(request)
+		var response *http.Response
+		var transportErr error
+		tracing := !streaming && provider.observeHTTP != nil
+		if tracing {
+			response, transportErr = provider.tracedRequest(request, body, attempt)
+		} else {
+			response, transportErr = provider.httpClient.Do(request)
+		}
 		info = protocol.CallInfo{Attempts: attempt}
 		if response != nil {
 			info.StatusCode = response.StatusCode
@@ -96,6 +103,10 @@ func (provider *Provider) send(ctx context.Context, body []byte, streaming bool)
 			return response, info, nil
 		}
 		if response != nil {
+			if tracing && transportErr == nil {
+				// Retry bodies would otherwise be discarded without being read.
+				_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, provider.maxResponseBytes))
+			}
 			response.Body.Close()
 		}
 		timer := time.NewTimer(delay)

@@ -20,6 +20,7 @@ project/
     state/
       history.ndjson
       compression.ndjson
+      turns/latest.ndjson
       workspace.lock
 ~~~
 
@@ -114,6 +115,14 @@ Workspace 默认将 MCP 图片保存到 `.agents/state/mcp-media/`。工具结�
 
 每条新写入的 `model_message` 在 `data.model_usage` 记录模型、请求 ID、上下文 token 估算和可用的结束原因。供应商提供用量时，`usage` 记录输入、输出、推理、总量及可用的缓存用量。Guardian 审核仍在主日志写入 `model_usage` 事件。
 
+没有历史时（包括 `/reset` 后），`run_started.data.system_prompt` 记录完整系统提示词。重放时仍根据当前工作区生成提示词。`model_usage.tool_definition_tokens_estimate` 是上下文估算中工具定义所占的部分。`tool_result.data.tool_usage` 分别记录调用块（含参数）和压缩前结果消息的 token 估算。估算值不能累加到供应商的计费用量上。
+
+独立日志 `.agents/state/turns/latest.ndjson` 只保留最新一轮。新一轮开始时，首行 `context` 写入系统提示词、当前有效历史（可能已压缩）和用户输入，再原子替换上一轮文件。后续按发生顺序追加用户引导、模型调用、工具执行和结果，直到 `run_ended`。取消、报错和撤回也会保留本轮记录。`/reset` 不删除文件。诊断日志不参与历史重放，写入失败通过 `Warn` 提示。
+
+按 `request_id` 对应 `request`、`http_attempt` 和 `response`。SDK 记录含 `providerOptions`、原始结果及解析后的消息。内置 OpenAI 适配器为每次 HTTP 尝试（含重试）记录方法、URL、请求头、请求体、状态码、响应头、响应体及错误。正文按 HTTP 客户端实际读到的内容保存，受现有响应大小限制，中断时可能不完整。非 UTF-8 响应存为 `response_body_base64`。其他自定义 Provider 仅记录其 SDK 可见数据。
+
+**注意**：文件以 `0600` 创建，`Authorization`、Cookie、提示词及工具输出均明文保留。不要提交或直接分享该文件。
+
 启用压缩后，历史摘要和工具结果摘要的每次模型调用（包括重试）单独写入 `.agents/state/compression.ndjson`。两个日志各自编号，通过 `run_id` 关联。压缩日志中的 `data.model_usage.purpose` 分别为 `conversation_summary` 和 `tool_result_summary`，工具结果摘要另有 `data.tool_call_id`。即使供应商未报告用量，日志也保留输出预算、结束原因和响应正文等诊断信息。压缩日志不参与会话重放。旧主日志中的摘要事件仍可读取。Go 接口的 `Result.Usage` 继续包含压缩用量。
 
 用户消息在请求模型前同步落盘，模型消息在分发工具前落盘。批准后，实际工具执行前记录 `tool_started`，返回结果后立即同步记录。每条事件只写增量，不重写全量历史；写入或同步失败立即阻止该实例后续调用，必须退出重开。新建目录权限 `0700`、配置及状态文件 `0600`，已有文件权限不改写。
@@ -126,7 +135,7 @@ Workspace 默认将 MCP 图片保存到 `.agents/state/mcp-media/`。工具结�
 - 已记录开始但没有持久化结果：明确标记“结果未知”，提醒核实外部副作用。
 - 已完成结果保持原样；不会自动重放任何工具，也不自动请求模型。
 
-取消、最大步数结束和错误返回也会完成缺失的结果配对。历史与外部副作用不是同一事务，不提供恰好一次执行保证；`/reset` 也不会回滚文件或外部操作。
+取消、最大步数结束和错误返回也会完成缺失的结果配对。取消或超时的轮次在 `run_ended.data.cancelled` 标记，保留已提交的输入、工具结果、模型返回的部分正文及已用于主请求的压缩上下文。下一轮或重开后可继续，未完成的模型工具调用不会执行。明确选择撤回仍从对话中移除整轮。历史与外部副作用不是同一事务，不提供恰好一次执行保证；`/reset` 也不会回滚文件或外部操作。
 
 ## Go API 与验证
 

@@ -27,6 +27,14 @@ func MeasureRequest(request aiprot.ModelRequest) int {
 	return tokens
 }
 
+// MeasureTool estimates one assistant call part and its complete tool response
+// message. The assistant envelope can be shared by several calls.
+func MeasureTool(call aiprot.ToolCall, result aiprot.ToolResult) (callTokens, resultTokens int) {
+	callTokens = contentTokens([]aiprot.ContentPart{{Type: aiprot.ContentToolCall, ToolCall: &call}})
+	resultTokens = estimateTokens([]aiprot.Message{{Role: aiprot.RoleTool, Parts: []aiprot.ContentPart{{Type: aiprot.ContentToolResult, ToolResult: &result}}}})
+	return
+}
+
 func estimateTokens(messages []aiprot.Message) int {
 	tokens := 0
 	for _, message := range messages {

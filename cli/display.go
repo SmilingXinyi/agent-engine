@@ -29,7 +29,7 @@ type runDisplay struct {
 	interactions                                   terminalInteractions
 	verbose                                        bool
 	modelTime, toolTime, userWait, waitAtToolStart time.Duration
-	contextTokens                                  int
+	contextTokens, definitionTokens                int
 	usage                                          aiprot.Usage
 	compressionUsage                               aiprot.Usage
 	compressionTime                                time.Duration
@@ -43,6 +43,19 @@ func (display *runDisplay) reset() {
 }
 
 func (display *runDisplay) attach(options *protocol.OpenOptions) {
+	onStart := options.Hooks.OnRunStart
+	options.Hooks.OnRunStart = func(ctx context.Context, info loopprot.RunStartInfo) error {
+		messages := info.Request.Messages
+		if display.verbose && len(messages) == 2 && messages[0].Role == aiprot.RoleSystem {
+			if err := display.print(ctx, "[system] "+terminalText(messages[0].Text(), 0, true)); err != nil {
+				return err
+			}
+		}
+		if onStart != nil {
+			return onStart(ctx, info)
+		}
+		return nil
+	}
 	onToolStart := options.Hooks.OnToolStart
 	options.Hooks.OnToolStart = func(ctx context.Context, info loopprot.ToolStartInfo) error {
 		display.waitAtToolStart = display.userWait
@@ -84,6 +97,7 @@ func (display *runDisplay) attach(options *protocol.OpenOptions) {
 		display.modelTime += info.Duration
 		display.modelDiagnostic = modelFailure(info)
 		display.contextTokens = compression.MeasureRequest(info.Request)
+		display.definitionTokens = compression.MeasureRequest(aiprot.ModelRequest{Tools: info.Request.Tools})
 		display.finishReason = info.Response.FinishReason
 		if info.Error != nil {
 			return nil
@@ -120,7 +134,8 @@ func (display *runDisplay) tool(ctx context.Context, info loopprot.ToolEndInfo, 
 	} else if status == "timed out" && info.Error != nil {
 		detail = " · " + terminalText(info.Error.Error(), 160, false)
 	}
-	return display.print(ctx, fmt.Sprintf("[tool] %s · %s · %s%s", toolLabel(info.Call), status, duration(elapsed), detail))
+	callTokens, resultTokens := compression.MeasureTool(info.Call, info.Result)
+	return display.print(ctx, fmt.Sprintf("[tool] %s · %s · %s · tokens ~%d call / ~%d result%s", toolLabel(info.Call), status, duration(elapsed), callTokens, resultTokens, detail))
 }
 
 func (display *runDisplay) print(ctx context.Context, text string) error {
@@ -156,6 +171,9 @@ func (display *runDisplay) finish(result loopprot.Result, err error, elapsed tim
 		label, duration(display.modelTime), duration(display.toolTime), duration(display.userWait), duration(elapsed))
 	if display.contextTokens > 0 {
 		fmt.Fprintf(display.output, "[tokens] context estimate %d", display.contextTokens)
+		if display.definitionTokens > 0 {
+			fmt.Fprintf(display.output, " (tool definitions ~%d)", display.definitionTokens)
+		}
 		display.printUsage(display.usage)
 	}
 	if display.compressionCalls > 0 {
