@@ -19,6 +19,7 @@ type promptState uint8
 const (
 	promptReady promptState = iota
 	promptWorking
+	promptThinking
 	promptApproval
 	promptQuestion
 	promptError
@@ -28,6 +29,8 @@ func (state promptState) appearance() (title, color string) {
 	switch state {
 	case promptWorking:
 		return "Working", "\x1b[94m"
+	case promptThinking:
+		return "Thinking", "\x1b[94m"
 	case promptApproval:
 		return "Awaiting approval", "\x1b[93m"
 	case promptQuestion:
@@ -127,6 +130,10 @@ func (model *promptModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return model, tea.Quit
 	}
 	if model.dismissed {
+		return model, nil
+	}
+	if state, ok := message.(promptState); ok {
+		model.state = state
 		return model, nil
 	}
 	if size, ok := message.(tea.WindowSizeMsg); ok {

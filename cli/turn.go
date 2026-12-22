@@ -196,15 +196,16 @@ func (turns *chatTurns) run(ctx context.Context, instance *workspace.Workspace, 
 	var lateSteering []string
 	var inputErr error
 	var interrupted, exiting bool
+	state := promptWorking
 	startComposer := func() {
 		if prompts.editor == nil || interrupted || composer != nil || modal != nil {
 			return
 		}
 		readCtx, stop := context.WithCancel(runCtx)
 		if options.Steering != nil {
-			activePrompt = prompts.startTerminal(readCtx, "Enter steers · Tab queues > ", true, true, promptWorking)
+			activePrompt = prompts.startTerminal(readCtx, "Enter steers · Tab queues > ", true, true, state)
 		} else {
-			activePrompt = prompts.startWorking(readCtx)
+			activePrompt = prompts.startWorking(readCtx, state)
 		}
 		cancelComposer, composer = stop, activePrompt.result
 	}
@@ -260,6 +261,13 @@ func (turns *chatTurns) run(ctx context.Context, instance *workspace.Workspace, 
 			composer, activePrompt = nil, nil
 			handleLine(line)
 		case interaction := <-interactions:
+			if interaction.state != nil {
+				state = *interaction.state
+				if activePrompt != nil {
+					activePrompt.program.Send(state)
+				}
+				continue
+			}
 			if interaction.printed != nil {
 				// Print above a live editor without releasing the terminal or
 				// disturbing its draft. If it just completed, join before writing.

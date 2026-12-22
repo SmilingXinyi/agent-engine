@@ -65,7 +65,7 @@ func TestTTYWithdrawAtCompressionPrompt(t *testing.T) {
 	awaitChatExit(t, finished)
 }
 
-func TestTTYChatSingleShowsWorkingAndErrorThenReady(t *testing.T) {
+func TestTTYChatSingleShowsThinkingAndErrorThenReady(t *testing.T) {
 	t.Setenv("NO_COLOR", "0")
 	root := project(t)
 	master, slave, transcript := terminalPair(t)
@@ -88,7 +88,7 @@ func TestTTYChatSingleShowsWorkingAndErrorThenReady(t *testing.T) {
 	mark := transcript.mark()
 	typeKeys(t, master, "fail this turn\r")
 	transcript.waitAfter(t, mark, "\x1b[94m")
-	mark = transcript.waitAfter(t, mark, "Working")
+	transcript.waitAfter(t, mark, "Thinking")
 	transcript.waitAfter(t, mark, "Ctrl+C cancels the turn")
 	close(allowFailure)
 	mark = transcript.waitAfter(t, mark, "[run] execution failed")
@@ -134,6 +134,7 @@ func TestTTYChatDualQueuesAndSteersAcrossToolPrompts(t *testing.T) {
 			write := aiprot.ToolCall{ID: "write", Name: "write_file", Arguments: json.RawMessage(`{"path":"note","content":"hello"}`)}
 			ask := aiprot.ToolCall{ID: "ask", Name: "ask_user", Arguments: json.RawMessage(`{"question":"Format?","choices":["YAML","JSON"]}`)}
 			message := aiprot.Message{Role: aiprot.RoleAssistant, Parts: []aiprot.ContentPart{
+				{Type: aiprot.ContentReasoning, Text: "Prepare the note"},
 				{Type: aiprot.ContentToolCall, ToolCall: &write}, {Type: aiprot.ContentToolCall, ToolCall: &ask},
 			}}
 			return aiprot.ModelResponse{Message: message}, nil
@@ -156,7 +157,7 @@ func TestTTYChatDualQueuesAndSteersAcrossToolPrompts(t *testing.T) {
 	mark = transcript.mark()
 	typeKeys(t, master, "initial\r")
 	first := awaitChatRequest(t, requests)
-	transcript.waitAfter(t, mark, "Working")
+	transcript.waitAfter(t, mark, "Thinking")
 	transcript.waitAfter(t, mark, "Tab queues >")
 	mark = transcript.mark()
 	typeKeys(t, master, "queued first\t")
@@ -170,6 +171,8 @@ func TestTTYChatDualQueuesAndSteersAcrossToolPrompts(t *testing.T) {
 	typeKeys(t, master, "correct the draft")
 	transcript.waitAfter(t, mark, "correct the draft")
 	close(allowTools)
+	mark = transcript.waitAfter(t, mark, "[thinking]")
+	mark = transcript.waitAfter(t, mark, "Prepare the note")
 	transcript.waitAfter(t, mark, "Awaiting approval")
 	transcript.waitAfter(t, mark, "Approve [y/N]:")
 	if _, err := os.Stat(filepath.Join(root, "note")); !errors.Is(err, os.ErrNotExist) {

@@ -218,6 +218,11 @@ func replayHistory(output io.Writer, messages []aiprot.Message) {
 	}
 	fmt.Fprintln(output, "Saved conversation")
 	for _, message := range messages {
+		if message.Role == aiprot.RoleAssistant {
+			if block := thinkingBlock(message); block != "" {
+				fmt.Fprintln(output, block)
+			}
+		}
 		if text := message.Text(); text != "" && message.Role != aiprot.RoleTool {
 			fmt.Fprintf(output, "[%s] %s\n", message.Role, terminalText(text, 0, true))
 		}

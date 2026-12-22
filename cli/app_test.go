@@ -92,6 +92,35 @@ func TestDisplaySeparatesCompressionUsage(t *testing.T) {
 	}
 }
 
+func TestThinkingBlockOnlyForOrdinarySuccessfulResponses(t *testing.T) {
+	var output bytes.Buffer
+	display := runDisplay{output: &output}
+	var options protocol.OpenOptions
+	display.attach(&options)
+	respond := func(metadata map[string]string, reasoning string, err error) {
+		t.Helper()
+		info := protocol.ModelResponseInfo{ResponseInfo: aiprot.ResponseInfo{
+			Request: aiprot.ModelRequest{Metadata: metadata},
+			Response: aiprot.ModelResponse{Message: aiprot.Message{Role: aiprot.RoleAssistant, Parts: []aiprot.ContentPart{
+				{Type: aiprot.ContentReasoning, Text: reasoning},
+				{Type: aiprot.ContentText, Text: "answer"},
+			}}},
+			Error: err,
+		}}
+		if err := options.OnModelResponse(t.Context(), info); err != nil {
+			t.Fatal(err)
+		}
+	}
+	respond(map[string]string{compressionprot.MetadataPurpose: compressionprot.PurposeSummary}, "summary", nil)
+	respond(map[string]string{protocol.GuardianMetadataKey: "review"}, "internal", nil)
+	respond(nil, "partial", context.Canceled)
+	respond(nil, " \t\n", nil)
+	respond(nil, "第一步\n\x1b[31m第二步\n", nil)
+	if got, want := output.String(), "answer\n[thinking]\n  │ 第一步\n  │ \\x1b[31m第二步\nanswer\n"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
 func TestInitAndArgumentErrors(t *testing.T) {
 	root := t.TempDir()
 	var output bytes.Buffer
@@ -517,7 +546,7 @@ func TestRunChatLifecycle(t *testing.T) {
 	root := project(t)
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(writer, `{"choices":[{"message":{"role":"assistant","content":"hello from model"},"finish_reason":"stop"}]}`)
+		_, _ = io.WriteString(writer, `{"choices":[{"message":{"role":"assistant","reasoning_content":"Choose a greeting","content":"hello from model"},"finish_reason":"stop"}]}`)
 	}))
 	defer server.Close()
 	t.Setenv("AGENT_LLM_BASE_URL", server.URL+"/v1")
@@ -528,7 +557,7 @@ func TestRunChatLifecycle(t *testing.T) {
 	if err := Run(t.Context(), []string{"chat", root}, cliprot.Options{Input: input, Output: &output}); err != nil {
 		t.Fatal(err)
 	}
-	if !input.closed || !strings.Contains(output.String(), "hello from model") || !strings.Contains(output.String(), "[run] model reply ended") {
+	if !input.closed || !strings.Contains(output.String(), "[thinking]\n  │ Choose a greeting\nhello from model") || !strings.Contains(output.String(), "[run] model reply ended") {
 		t.Fatalf("closed=%t output=%s", input.closed, output.String())
 	}
 	instance, err := workspace.Open(t.Context(), root, protocol.OpenOptions{})
@@ -560,7 +589,10 @@ func TestContinueReplaysHistoryWithoutModelRequest(t *testing.T) {
 	root := project(t)
 	session, err := workspace.Open(t.Context(), root, protocol.OpenOptions{
 		Provider: cliProvider(func(context.Context, aiprot.ModelRequest) (aiprot.ModelResponse, error) {
-			return aiprot.ModelResponse{Message: aiprot.TextMessage(aiprot.RoleAssistant, "saved reply")}, nil
+			return aiprot.ModelResponse{Message: aiprot.Message{Role: aiprot.RoleAssistant, Parts: []aiprot.ContentPart{
+				{Type: aiprot.ContentReasoning, Text: "saved reasoning"},
+				{Type: aiprot.ContentText, Text: "saved reply"},
+			}}}, nil
 		}),
 	})
 	if err != nil {
@@ -579,7 +611,7 @@ func TestContinueReplaysHistoryWithoutModelRequest(t *testing.T) {
 			t.Fatal(err)
 		}
 		transcript := output.String()
-		if !strings.Contains(transcript, "[user] saved prompt\n[assistant] saved reply") || strings.Contains(transcript, "[run]") {
+		if !strings.Contains(transcript, "[user] saved prompt\n[thinking]\n  │ saved reasoning\n[assistant] saved reply") || strings.Contains(transcript, "[run]") {
 			t.Fatal(transcript)
 		}
 	}

@@ -56,6 +56,18 @@ func (display *runDisplay) attach(options *protocol.OpenOptions) {
 		}
 		return nil
 	}
+	onStepStart := options.Hooks.OnStepStart
+	options.Hooks.OnStepStart = func(ctx context.Context, info loopprot.StepStartInfo) error {
+		if onStepStart != nil {
+			if err := onStepStart(ctx, info); err != nil {
+				return err
+			}
+		}
+		// Generate returns a complete message. The live indicator covers the
+		// entire model call, including time spent waiting for the provider.
+		display.setState(ctx, promptThinking)
+		return nil
+	}
 	onToolStart := options.Hooks.OnToolStart
 	options.Hooks.OnToolStart = func(ctx context.Context, info loopprot.ToolStartInfo) error {
 		display.waitAtToolStart = display.userWait
@@ -93,6 +105,7 @@ func (display *runDisplay) attach(options *protocol.OpenOptions) {
 		if info.Request.Metadata[protocol.GuardianMetadataKey] != "" {
 			return nil
 		}
+		display.setState(ctx, promptWorking)
 		// Guardian time is already included in the enclosing tool duration.
 		display.modelTime += info.Duration
 		display.modelDiagnostic = modelFailure(info)
@@ -102,10 +115,33 @@ func (display *runDisplay) attach(options *protocol.OpenOptions) {
 		if info.Error != nil {
 			return nil
 		}
+		if block := thinkingBlock(info.Response.Message); block != "" {
+			if err := display.print(ctx, block); err != nil {
+				return err
+			}
+		}
 		if text := info.Response.Message.Text(); text != "" {
 			return display.print(ctx, terminalText(text, 0, true))
 		}
 		return nil
+	}
+}
+
+func thinkingBlock(message aiprot.Message) string {
+	reasoning := strings.TrimSpace(message.Reasoning())
+	if reasoning == "" {
+		return ""
+	}
+	const indent = "  │ "
+	return "[thinking]\n" + indent + strings.ReplaceAll(terminalText(reasoning, 0, true), "\n", "\n"+indent)
+}
+
+func (display *runDisplay) setState(ctx context.Context, state promptState) {
+	if display.interactions != nil {
+		select {
+		case display.interactions <- terminalInteraction{state: &state}:
+		case <-ctx.Done():
+		}
 	}
 }
 

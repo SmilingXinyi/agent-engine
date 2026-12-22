@@ -74,7 +74,9 @@ When a tool result exceeds the context window, choose `1. Yes` to summarize and 
 | `/steer retry` | Resend one unapplied steering message |
 | `/exit` | Close the session and release MCP connections and the workspace lock |
 
-The interactive terminal shows a colored, width-adaptive input border for Ready, Working, Awaiting approval, Awaiting answer, and Error. Single-loop turns show a read-only Working status, while dual-loop turns allow input during execution. Piped input and output use plain text.
+The interactive terminal shows `Thinking` while waiting for the main model and `Working` during tool execution. `Thinking` covers the entire model request, including network latency and answer generation. Once the full reply arrives, the CLI displays any reasoning text or summary the model returned in a `[thinking]` block before the answer or tool calls. The `-c` option also replays saved reasoning blocks.
+
+The colored input border adapts to the terminal width and also shows Ready, Awaiting approval, Awaiting answer, and Error. Single-loop turns show a read-only status, while dual-loop turns allow input during execution. Piped input and output use plain text.
 
 Single loop is the default. Set `loopMode: dual` in `.agents/workspace.yaml` or enter `/loop dual` during a session. While a dual-mode turn runs in an interactive terminal, Enter steers it and Tab queues a new turn. Steering reaches the next model request in the same turn after the current request and tool batch finish. Queued turns run in submission order after normal completion.
 

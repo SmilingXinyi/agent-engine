@@ -26,6 +26,7 @@ type inputLine struct {
 }
 
 type terminalInteraction struct {
+	state   *promptState
 	ready   chan struct{}
 	done    chan struct{}
 	text    string
@@ -206,8 +207,8 @@ func (input *chatInput) startTerminal(ctx context.Context, prompt string, multil
 
 // A single-loop turn displays its state without consuming stdin. Modal
 // questions can still take ownership of the terminal when the turn needs input.
-func (input *chatInput) startWorking(ctx context.Context) *terminalPrompt {
-	return input.startPrompt(ctx, &promptModel{state: promptWorking}, nil)
+func (input *chatInput) startWorking(ctx context.Context, state promptState) *terminalPrompt {
+	return input.startPrompt(ctx, &promptModel{state: state}, nil)
 }
 
 func (input *chatInput) startPrompt(ctx context.Context, model *promptModel, reader io.Reader) *terminalPrompt {

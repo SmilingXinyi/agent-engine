@@ -16,6 +16,7 @@ func TestPromptFrameStatesAndResize(t *testing.T) {
 	}{
 		{promptReady, "Ready", "\x1b[92m"},
 		{promptWorking, "Working", "\x1b[94m"},
+		{promptThinking, "Thinking", "\x1b[94m"},
 		{promptApproval, "Awaiting approval", "\x1b[93m"},
 		{promptQuestion, "Awaiting answer", "\x1b[93m"},
 		{promptError, "Error", "\x1b[91m"},

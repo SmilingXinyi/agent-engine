@@ -74,7 +74,9 @@ agent-engine chat
 | `/steer retry` | 逐条重发未交付的引导 |
 | `/exit` | 关闭会话，释放 MCP 连接和工作区锁 |
 
-交互终端的输入框会根据 Ready（等待输入）、Working（执行中）、Awaiting approval（等待审批）、Awaiting answer（等待回答）和 Error（执行失败）显示彩色边框，并适应终端宽度。单循环执行时显示只读的 Working 状态，双循环执行时可以继续输入。管道输入输出使用纯文本。
+交互终端在等待主模型回复时显示 `Thinking`，执行工具时显示 `Working`。`Thinking` 覆盖整个模型请求，包含网络等待和生成正文的时间。收到完整回复后，如果模型返回了推理文本或摘要，CLI 会在正文或工具调用前显示一个 `[thinking]` 块。`-c` 回放时也会显示已保存的推理块。
+
+输入框的彩色边框会适应终端宽度，空闲、等待审批、等待回答和执行失败时分别显示 Ready、Awaiting approval、Awaiting answer 和 Error。单循环执行时状态栏只读，双循环执行时可以继续输入。管道输入输出使用纯文本。
 
 默认使用单循环。在 `.agents/workspace.yaml` 设置 `loopMode: dual`，或在会话中输入 `/loop dual`。交互终端中，双循环运行时按 Enter 引导当前轮，按 Tab 将消息加入队列。引导会在当前模型请求和工具批次完成后交给同一轮的下一次模型请求。当前轮正常结束后，队列按提交顺序逐轮执行。
 
