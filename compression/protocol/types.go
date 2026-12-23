@@ -30,7 +30,8 @@ type Config struct {
 	ContextWindow int `json:"contextWindow,omitempty"`
 	// TriggerPercent defaults to 80 and uses a 0–100 scale.
 	TriggerPercent float64 `json:"triggerPercent,omitempty"`
-	// ToolResultTokens caps the output of an approved tool-result summary. Default 1024.
+	// ToolResultTokens optionally caps an approved tool-result summary.
+	// Zero leaves the output limit to the provider.
 	ToolResultTokens int `json:"toolResultTokens,omitempty"`
 	// KeepRecentRounds protects the latest rounds. Nil defaults to two. An
 	// explicit zero retains no raw rounds unless MaxRecentRounds is positive.

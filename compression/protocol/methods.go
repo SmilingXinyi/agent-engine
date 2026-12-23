@@ -29,9 +29,6 @@ func (config Config) WithDefaults() Config {
 	if config.TriggerPercent == 0 {
 		config.TriggerPercent = 80
 	}
-	if config.ToolResultTokens == 0 {
-		config.ToolResultTokens = 1024
-	}
 	if config.KeepRecentRounds == nil {
 		keep := 2
 		config.KeepRecentRounds = &keep

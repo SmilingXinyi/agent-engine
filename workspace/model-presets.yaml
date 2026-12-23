@@ -1,4 +1,5 @@
 deepseek:
+  default: true
   baseURL: https://api.deepseek.com
   apiType: chat_completions
   models:
@@ -8,3 +9,9 @@ deepseek:
     deepseek-v4-pro:
       contextWindow: 1000000
       maxOutputTokens: 384000
+agtcloud:
+  baseURL: https://agtcloud.cn/v1
+  apiType: chat_completions
+  models:
+    deepseek-flash:
+      contextWindow: 1000000

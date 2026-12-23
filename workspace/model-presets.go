@@ -13,6 +13,7 @@ import (
 var modelPresetsYAML []byte
 
 type modelServicePreset struct {
+	Default bool                   `json:"default"`
 	BaseURL string                 `json:"baseURL"`
 	APIType string                 `json:"apiType"`
 	Models  map[string]modelPreset `json:"models"`
@@ -42,7 +43,7 @@ func loadModelServicePresets() (map[string]modelServicePreset, error) {
 			return nil, fmt.Errorf("invalid built-in model service %q", name)
 		}
 		for model, preset := range service.Models {
-			if preset.ContextWindow <= 0 || preset.MaxOutputTokens <= 0 || preset.MaxOutputTokens > preset.ContextWindow {
+			if preset.ContextWindow <= 0 || preset.MaxOutputTokens < 0 || preset.MaxOutputTokens > preset.ContextWindow {
 				return nil, fmt.Errorf("invalid built-in preset for model %q in service %q", model, name)
 			}
 		}
@@ -64,6 +65,8 @@ func resolveModelConfigWithPresets(config protocol.Config, services map[string]m
 	config = config.WithDefaults()
 	var service modelServicePreset
 	var preset modelPreset
+	var matches int
+	var defaults int
 	for _, candidate := range services {
 		model, exists := candidate.Models[config.Model]
 		if !exists || (explicitAPIType && config.APIType != candidate.APIType) {
@@ -72,10 +75,16 @@ func resolveModelConfigWithPresets(config protocol.Config, services map[string]m
 		if config.BaseURL != "" && !candidate.matchesEndpoint(config.BaseURL) {
 			continue
 		}
-		if service.BaseURL != "" {
-			return config, fmt.Errorf("multiple built-in presets match model %q; specify a unique baseURL and apiType", config.Model)
+		matches++
+		if candidate.Default {
+			defaults++
 		}
-		service, preset = candidate, model
+		if service.BaseURL == "" || candidate.Default {
+			service, preset = candidate, model
+		}
+	}
+	if matches > 1 && (config.BaseURL != "" || defaults != 1) {
+		return config, fmt.Errorf("multiple built-in presets match model %q; specify a unique baseURL and apiType", config.Model)
 	}
 	if service.BaseURL == "" {
 		return config, nil
@@ -87,7 +96,7 @@ func resolveModelConfigWithPresets(config protocol.Config, services map[string]m
 	if config.Compression != nil && !explicitCompression {
 		config.Compression.ContextWindow = preset.ContextWindow
 	}
-	if config.MaxOutputTokens != nil && *config.MaxOutputTokens > preset.MaxOutputTokens {
+	if preset.MaxOutputTokens > 0 && config.MaxOutputTokens != nil && *config.MaxOutputTokens > preset.MaxOutputTokens {
 		return config, fmt.Errorf("maxOutputTokens for %q must be at most %d", config.Model, preset.MaxOutputTokens)
 	}
 	return config, nil
@@ -100,7 +109,7 @@ func turnModelPresets(config protocol.Config, services map[string]modelServicePr
 			continue
 		}
 		for model, preset := range service.Models {
-			if config.MaxOutputTokens != nil && *config.MaxOutputTokens > preset.MaxOutputTokens {
+			if preset.MaxOutputTokens > 0 && config.MaxOutputTokens != nil && *config.MaxOutputTokens > preset.MaxOutputTokens {
 				continue
 			}
 			if _, exists := presets[model]; exists {

@@ -171,13 +171,33 @@ func TestToolResultSummaryReceivesFullTextWhenItFitsTheSeparateRequest(t *testin
 					return true, nil
 				},
 			})
-			if calls != 1 || questions != 1 || (err != nil) != (finish == aiprot.FinishLength) {
+			if calls != 1 || questions != 1 || err != nil {
 				t.Fatalf("called model %d times, asked %d times, error=%v", calls, questions, err)
 			}
-			if finish == aiprot.FinishLength && !reflect.DeepEqual(report.Messages, messages) {
-				t.Fatal("a partial model response was used after summary failure")
+			if finish == aiprot.FinishLength && !strings.Contains(report.Messages[1].Text()+report.Messages[1].ToolResults()[0].Text(), "Summary may be incomplete") {
+				t.Fatal("partial summary was not marked as incomplete")
 			}
 		})
+	}
+}
+
+func TestToolSummaryHasNoDefaultOutputLimit(t *testing.T) {
+	messages := toolMessages("call-1", strings.Repeat("log output ", 400))
+	compressor, err := compression.New(protocol.Config{ContextWindow: 1000}, func(_ context.Context, request aiprot.ModelRequest) (aiprot.ModelResponse, error) {
+		if request.MaxOutputTokens != nil {
+			t.Fatalf("unexpected output limit: %d", *request.MaxOutputTokens)
+		}
+		return aiprot.ModelResponse{Message: aiprot.TextMessage(aiprot.RoleAssistant, "important result"), FinishReason: aiprot.FinishStop}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := compressor.Compact(t.Context(), protocol.Request{
+		Model: "test-model", Messages: messages,
+		ConfirmToolResultCompression: func(context.Context, protocol.ToolResultCompressionInfo) (bool, error) { return true, nil },
+	})
+	if err != nil || report.TrimmedToolResults != 1 {
+		t.Fatalf("report=%+v error=%v", report, err)
 	}
 }
 

@@ -36,6 +36,7 @@ apiKeyEnv: PROJECT_API_KEY
 - 未指定 `model` 时按 `AGENT_MODEL`、`AGENT_LLM_MODEL` 顺序取值；`baseURL` 回退至 `AGENT_LLM_BASE_URL`。
 - `apiType` 支持 `chat_completions`（默认）和 `responses_api`。
 - 将 `model` 设为 `deepseek-flash` 或 `deepseek-v4-pro` 即可选择 DeepSeek 预设。未设置服务地址时使用 `https://api.deepseek.com`。省略 `compression` 或设为 `null` 时，上下文预算为 1,000,000 token。可用 `maxOutputTokens` 显式设置每次请求的输出预算，预设上限为 384,000 token。自定义服务地址使用工作区的配置。[内置模型预设](./model-presets.yaml)
+- 使用 agtcloud 的 `deepseek-flash` 时，将 `baseURL` 设为 `https://agtcloud.cn/v1`。该预设使用 Chat Completions，上下文预算为 1,000,000 token，输出上限交由服务决定。可通过 `compression.contextWindow` 按服务实际容量调整。
 - `apiKeyEnv` 是环境变量名称，不是密钥。未指定时依次读取 `AGENT_LLM_TOKEN`、`AGENT_LLM_API_KEY`，允许无密钥。指定名称后不回退其他密钥。
 - `modelMaxRetries` 控制暂时性模型请求失败后的追加尝试次数，默认 2 次，设为 0 关闭重试。
 - `reasoningEffort` 设置模型支持的推理强度，`providerOptions` 可传供应商原生字段。

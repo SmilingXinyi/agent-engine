@@ -954,6 +954,34 @@ func TestDeepSeekModelPresetsApplyToWorkspaceRequests(t *testing.T) {
 	}
 }
 
+func TestAgtcloudModelPreset(t *testing.T) {
+	for _, name := range []string{"AGENT_MODEL", "AGENT_LLM_MODEL", "AGENT_LLM_BASE_URL"} {
+		t.Setenv(name, "")
+	}
+	config, err := resolveModelConfig(protocol.Config{
+		Model: "deepseek-flash", BaseURL: "https://agtcloud.cn/v1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.BaseURL != "https://agtcloud.cn/v1" || config.APIType != "chat_completions" ||
+		config.Compression == nil || config.Compression.ContextWindow != 1000000 {
+		t.Fatalf("unexpected agtcloud preset: %+v", config)
+	}
+	services, err := loadModelServicePresets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	models, err := turnModelPresets(config, services)
+	if err != nil || len(models) != 1 || models["deepseek-flash"].ContextWindow != 1000000 {
+		t.Fatalf("unexpected agtcloud models: %v, %v", models, err)
+	}
+	official, err := resolveModelConfig(protocol.Config{Model: "deepseek-flash"})
+	if err != nil || official.BaseURL != "https://api.deepseek.com" {
+		t.Fatalf("unexpected default service: %+v, %v", official, err)
+	}
+}
+
 func TestModelPresetPreservesOverridesAndValidatesOutputBudget(t *testing.T) {
 	t.Setenv("AGENT_LLM_MODEL", "deepseek-v4-pro")
 	t.Setenv("AGENT_MODEL", "")

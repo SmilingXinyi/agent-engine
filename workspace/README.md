@@ -33,7 +33,9 @@ apiKeyEnv: PROJECT_API_KEY
 
 Model fallback is `AGENT_MODEL`, then `AGENT_LLM_MODEL`. The base URL falls back to `AGENT_LLM_BASE_URL`. API type defaults to `chat_completions` and also accepts `responses_api`. When `apiKeyEnv` is omitted, Workspace checks `AGENT_LLM_TOKEN` then `AGENT_LLM_API_KEY`. Authentication is optional. Load any `.env` file before opening the workspace.
 
-Select `deepseek-flash` or `deepseek-v4-pro` through `model` to use the built-in DeepSeek preset. The preset fills an unset endpoint with `https://api.deepseek.com` and supplies a 1,000,000-token context window when `compression` is unset or null. Set `maxOutputTokens` to request a particular output budget. The DeepSeek preset validates explicit values up to 384,000 tokens and leaves the request unset when the field is omitted. Models served by a custom endpoint use its workspace configuration. [Built-in model presets](./model-presets.yaml)
+Select `deepseek-flash` or `deepseek-v4-pro` through `model` to use the built-in DeepSeek preset. The preset fills an unset endpoint with `https://api.deepseek.com` and supplies a 1,000,000-token context window when `compression` is unset or null. Set `maxOutputTokens` to request a particular output budget. The DeepSeek preset validates explicit values up to 384,000 tokens and leaves the request unset when the field is omitted. Services without a matching preset use the workspace configuration. [Built-in model presets](./model-presets.yaml)
+
+For agtcloud, set `model` to `deepseek-flash` and `baseURL` to `https://agtcloud.cn/v1`. The preset uses Chat Completions with a context budget of 1,000,000 tokens. No service output maximum is assumed. Set `compression.contextWindow` to adjust the budget.
 
 Set `modelMaxRetries` to the number of additional attempts for a transient model request failure. The default is two, and zero disables retries. Set `reasoningEffort` for providers that accept reasoning effort or use `providerOptions` for provider-specific fields.
 

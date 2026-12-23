@@ -89,8 +89,6 @@ func (compressor *Compressor) summarizeToolResult(ctx context.Context, request p
 	window := compressor.config.ContextWindow
 	contextTokens := report.After.Tokens + request.ReservedTokens
 	const marker = protocol.ToolResultSummaryMarker + "\n"
-	availableAfterReduction := source.tokens - textTokens(marker) - (contextTokens - window)
-	outputLimit := min(compressor.config.ToolResultTokens, max(32, availableAfterReduction), window/4)
 	question := protocol.ToolResultCompressionInfo{
 		ToolName: source.result.ToolName, ToolCallID: source.result.ToolCallID, OriginalTokens: source.tokens,
 		ContextTokens: contextTokens, ContextWindow: window,
@@ -117,8 +115,16 @@ func (compressor *Compressor) summarizeToolResult(ctx context.Context, request p
 	}
 	// Leave room for request framing and the marker used when sending an excerpt.
 	const excerptNotice = "The following is an excerpt of a larger result.\n"
-	inputLimit := window - outputLimit - compressor.Measure(input).Tokens - 16
-	if inputLimit <= textTokens(excerptNotice) || outputLimit <= 0 {
+	// Leave space for a response when excerpting large inputs. This reserve
+	// does not impose an output limit on the model.
+	outputReserve := window / 4
+	var outputLimit *int
+	if configured := compressor.config.ToolResultTokens; configured > 0 {
+		limit := min(configured, outputReserve)
+		outputLimit = &limit
+	}
+	inputLimit := window - outputReserve - compressor.Measure(input).Tokens - 16
+	if inputLimit <= textTokens(excerptNotice) {
 		return "", aiprot.Usage{}, fmt.Errorf("context window leaves no room for a tool-result summary")
 	}
 	question.SummarizesExcerptOnly = source.tokens > inputLimit
@@ -138,7 +144,7 @@ func (compressor *Compressor) summarizeToolResult(ctx context.Context, request p
 	}
 	input[1].Parts[0].Text += toolText
 	summaryRequest := compressor.summaryRequest(model, protocol.PurposeToolResultSummary, request.ProviderOptions)
-	summaryRequest.Messages, summaryRequest.MaxOutputTokens = input, &outputLimit
+	summaryRequest.Messages, summaryRequest.MaxOutputTokens = input, outputLimit
 	summaryRequest.Metadata[protocol.MetadataToolCallID] = source.result.ToolCallID
 	response, err := compressor.generate(ctx, summaryRequest.Clone())
 	if err != nil {
@@ -148,12 +154,15 @@ func (compressor *Compressor) summarizeToolResult(ctx context.Context, request p
 		return "", response.Usage, err
 	}
 	switch response.FinishReason {
-	case aiprot.FinishLength, aiprot.FinishContentFilter, aiprot.FinishError, aiprot.FinishToolCalls:
+	case aiprot.FinishContentFilter, aiprot.FinishError, aiprot.FinishToolCalls:
 		return "", response.Usage, fmt.Errorf("tool-result summary model finished with %q", response.FinishReason)
 	}
 	summary := strings.TrimSpace(response.Message.Text())
-	if summary == "" || len(response.Message.ToolCalls()) != 0 || textTokens(summary) > outputLimit {
+	if summary == "" || len(response.Message.ToolCalls()) != 0 || (outputLimit != nil && textTokens(summary) > *outputLimit) {
 		return "", response.Usage, fmt.Errorf("tool-result summary is empty, contains tool calls, or exceeds its output budget")
+	}
+	if response.FinishReason == aiprot.FinishLength {
+		return marker + "[Summary may be incomplete]\n" + summary, response.Usage, nil
 	}
 	return marker + summary, response.Usage, nil
 }
