@@ -121,7 +121,7 @@ func (display *runDisplay) attach(options *protocol.OpenOptions) {
 			}
 		}
 		if text := info.Response.Message.Text(); text != "" {
-			return display.print(ctx, terminalText(text, 0, true))
+			return display.print(ctx, assistantMarkdown(text, markdownWidth(display.output)))
 		}
 		return nil
 	}

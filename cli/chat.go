@@ -224,7 +224,11 @@ func replayHistory(output io.Writer, messages []aiprot.Message) {
 			}
 		}
 		if text := message.Text(); text != "" && message.Role != aiprot.RoleTool {
-			fmt.Fprintf(output, "[%s] %s\n", message.Role, terminalText(text, 0, true))
+			if width := markdownWidth(output); message.Role == aiprot.RoleAssistant && width > 0 {
+				fmt.Fprintf(output, "[%s]\n%s\n", message.Role, assistantMarkdown(text, width))
+			} else {
+				fmt.Fprintf(output, "[%s] %s\n", message.Role, terminalText(text, 0, true))
+			}
 		}
 		for _, call := range message.ToolCalls() {
 			fmt.Fprintf(output, "[tool] %s\n", toolLabel(call))
