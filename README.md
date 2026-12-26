@@ -28,6 +28,10 @@ agent-engine chat
 
 Run `agent-engine configure` before chatting to review and apply project-specific settings. Use `agent-engine -c` to display the saved transcript and continue the conversation. File writes, patches, Shell, and MCP calls require approval by default. [CLI guide](./cli/README.md)
 
+## Local integrations
+
+Pipe a prompt into `agent-engine exec --json` for one turn. The TypeScript and Python SDKs start an `agent-engine rpc` child process for multi-turn conversations, progress events, approvals and cancellation. Other languages can use the same JSON-RPC protocol over standard input and output. [SDK setup and protocol (Chinese)](./sdk/README.md)
+
 ## Architecture
 
 `cli → workspace → agent → ai-tool-loop → ai-sdk`. Workspace manages configuration, resources, and history. Agent assembles the context, and the tool loop drives model and tool execution.

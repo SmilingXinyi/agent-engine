@@ -163,7 +163,7 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 	if err != nil {
 		return nil, err
 	}
-	if client, ok := provider.(*openai.Provider); ok {
+	if client, ok := provider.(*openai.Provider); ok && !options.DisableTurnTrace {
 		provider = client.WithHTTPTrace(workspace.history.trace.httpAttempt)
 	}
 	if err := workspace.registerSubagents(provider, roles); err != nil {
@@ -410,7 +410,9 @@ func (workspace *Workspace) ExecuteTurn(ctx context.Context, prompt string, opti
 	onStart, onToolStart, onToolEnd := hooks.OnRunStart, hooks.OnToolStart, hooks.OnToolEnd
 	onSteering := hooks.OnSteering
 	hooks.OnRunStart = func(ctx context.Context, info loopprot.RunStartInfo) error {
-		workspace.history.trace.start(workspace.root, info)
+		if !workspace.options.DisableTurnTrace {
+			workspace.history.trace.start(workspace.root, info)
+		}
 		var start protocol.EventData
 		if len(workspace.history.messages) == 0 {
 			start.SystemPrompt = workspace.system

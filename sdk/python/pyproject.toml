@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-engine-sdk"
+version = "0.1.0"
+description = "Local Agent Engine client over stdio"
+requires-python = ">=3.10"
+
+[tool.setuptools]
+py-modules = ["agent_engine"]

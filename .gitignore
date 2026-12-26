@@ -53,3 +53,10 @@ main.exe
 
 # Reference source (read-only)
 .zip-src/
+
+# SDK build and test outputs
+/sdk/typescript/node_modules/
+/sdk/typescript/dist/
+__pycache__/
+/sdk/python/build/
+/sdk/python/*.egg-info/

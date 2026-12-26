@@ -52,6 +52,8 @@ agent-engine chat
 | --- | --- |
 | `agent-engine --version` | 显示 CLI 版本号 |
 | `agent-engine help chat` | 查看子命令参数 |
+| `agent-engine exec [--json] [目录]` | 从 stdin 读取一条完整提示词，输出文本或结构化结果。需审批的调用默认拒绝 |
+| `agent-engine rpc [目录]` | 通过标准输入输出与宿主双向通信。[SDK 与 JSON-RPC 协议](../sdk/README.md) |
 | `agent-engine chat [目录]` | 打开工作区并恢复上下文，等待新输入 |
 | `agent-engine -c [目录]` | 回显历史消息和工具摘要，再继续对话。也可用 `chat -c` |
 | `agent-engine chat --verbose [目录]` | 显示调用 ID、可用的退出码和工具结果预览 |
@@ -153,7 +155,7 @@ go test -race ./cli/... ./workspace/... ./ai-tools/...
 sh cli/scripts/install_test.sh
 ```
 
-嵌入 CLI 时，调用 `cli.Run(ctx, args, cliprot.Options{Input: input, Output: output, Signals: signals})`，其中 `cliprot` 是 `cli/protocol`。输入和输出必填，信号通道由调用方注册。`chat`、`configure` 以及显示工具选择提示的 `init` 会接管并关闭输入。输出由调用方管理。需要直接管理会话时使用 Workspace Go API。 [Workspace Go API](../workspace/README_cn.md#go-api-与验证) · [全工作区测试](../README_cn.md#开发与发布)
+嵌入 CLI 时，调用 `cli.Run(ctx, args, cliprot.Options{Input: input, Output: output, Signals: signals})`，其中 `cliprot` 是 `cli/protocol`。输入和输出必填，信号通道由调用方注册。`exec`、`rpc`、`chat`、`configure` 以及显示工具选择提示的 `init` 会接管并关闭输入。输出由调用方管理。需要直接管理会话时使用 Workspace Go API。 [Workspace Go API](../workspace/README_cn.md#go-api-与验证) · [全工作区测试](../README_cn.md#开发与发布)
 
 ## 发布流程
 

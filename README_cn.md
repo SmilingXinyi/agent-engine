@@ -28,6 +28,10 @@ agent-engine chat
 
 想根据项目生成配置，可以在对话前运行 `agent-engine configure`，预览并确认建议。重新打开时用 `agent-engine -c` 回显历史并继续对话。写文件、打补丁、Shell 和 MCP 调用默认逐次确认。 [CLI 使用手册](./cli/README_cn.md)
 
+## 从其他项目调用
+
+脚本可通过 `printf '%s' '概述项目' | agent-engine exec --json` 运行一轮。TypeScript 和 Python SDK 通过 `agent-engine rpc` 子进程管理多轮对话、工具审批和取消。其他语言也能直接使用标准输入输出协议。[SDK 安装、示例与协议](./sdk/README.md)
+
 ## 架构
 
 `cli → workspace → agent → ai-tool-loop → ai-sdk`。Workspace 管理配置、资源和会话历史，Agent 负责组装上下文，工具执行由同一套循环处理。

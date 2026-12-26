@@ -88,6 +88,9 @@ type Config struct {
 // errors stop the existing loop. Warn reports repairs and interrupted runs.
 // RequireShellPurpose adds a model-provided goal to built-in Shell calls.
 type OpenOptions struct {
+	// DisableTurnTrace suppresses raw requests, credentials and responses in
+	// turns/latest.ndjson. Conversation history remains enabled.
+	DisableTurnTrace bool
 	// BuiltinSkills shares the get_skill catalog with project skills. Names
 	// must be unique across both sources.
 	BuiltinSkills       []skillprot.Skill

@@ -52,6 +52,8 @@ The model reads the guide on demand and uses the session's enabled tools and app
 | --- | --- |
 | `agent-engine --version` | Print the CLI version |
 | `agent-engine help chat` | See command options |
+| `agent-engine exec [--json] [directory]` | Read one prompt to EOF and emit text or a JSON result. Calls requiring approval are denied. |
+| `agent-engine rpc [directory]` | Start a bidirectional stdio session. [SDKs and JSON-RPC protocol (Chinese)](../sdk/README.md) |
 | `agent-engine chat [directory]` | Open the workspace, restore context, and wait for input |
 | `agent-engine -c [directory]` | Display saved messages and tool summaries before chatting. Also available as `chat -c` |
 | `agent-engine chat --verbose [directory]` | Show call IDs, available exit codes, and result previews |
@@ -153,7 +155,7 @@ go test -race ./cli/... ./workspace/... ./ai-tools/...
 sh cli/scripts/install_test.sh
 ```
 
-For embedding, call `cli.Run(ctx, args, cliprot.Options{Input: input, Output: output, Signals: signals})` with `cliprot` imported from `cli/protocol`. Input and output are required. The caller registers the optional signal channel. `chat`, `configure`, and `init` with a tool selection prompt own and close input. The caller owns output. Use the workspace Go API to manage sessions directly. [Workspace API](../workspace/README.md#go-api-and-tests) · [Workspace-wide tests](../README.md#development-and-releases)
+For embedding, call `cli.Run(ctx, args, cliprot.Options{Input: input, Output: output, Signals: signals})` with `cliprot` imported from `cli/protocol`. Input and output are required. The caller registers the optional signal channel. `exec`, `rpc`, `chat`, `configure`, and `init` with a tool selection prompt own and close input. The caller owns output. Use the workspace Go API to manage sessions directly. [Workspace API](../workspace/README.md#go-api-and-tests) · [Workspace-wide tests](../README.md#development-and-releases)
 
 ## Publishing
 
