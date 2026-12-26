@@ -10,9 +10,43 @@ import (
 
 	agentprot "github.com/SmilingXinyi/agent-engine/agent/protocol"
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
+	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
+	"github.com/SmilingXinyi/agent-engine/compression"
 	compressionprot "github.com/SmilingXinyi/agent-engine/compression/protocol"
 	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
+
+// ContextUsage reports the effective context while the workspace is idle.
+// The model selects the window used to calculate its percentage.
+func (workspace *Workspace) ContextUsage(model string) (compressionprot.ContextBreakdown, error) {
+	workspace.mu.Lock()
+	defer workspace.mu.Unlock()
+	if err := workspace.ready(); err != nil {
+		return compressionprot.ContextBreakdown{}, err
+	}
+	if workspace.checkpointErr != nil {
+		return compressionprot.ContextBreakdown{}, workspace.checkpointErr
+	}
+	if model == "" {
+		model = workspace.config.Model
+	}
+	window := 0
+	if workspace.config.Compression != nil {
+		window = workspace.config.Compression.ContextWindow
+	}
+	if model != workspace.config.Model {
+		preset, ok := workspace.turnModels[model]
+		if !ok {
+			return compressionprot.ContextBreakdown{}, fmt.Errorf("model %q is not available", model)
+		}
+		if workspace.usePresetWindow {
+			window = preset.ContextWindow
+		}
+	}
+	messages := append([]aiprot.Message{aiprot.TextMessage(aiprot.RoleSystem, workspace.system)}, workspace.modelHistory()...)
+	req := loopprot.Request{Model: model, Tools: workspace.tools, Options: loopprot.RunOptions{Compression: workspace.config.Compression, MaxHistoryRounds: workspace.config.MaxHistoryRounds}}
+	return compression.MeasureBreakdown(req.ModelCall(messages, "", "", 0), window, workspace.skillListing), nil
+}
 
 const contextCheckpointVersion = 1
 const contextCheckpointName = "context-checkpoint.json"

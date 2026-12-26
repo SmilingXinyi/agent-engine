@@ -29,7 +29,6 @@ type runDisplay struct {
 	interactions                                   terminalInteractions
 	verbose                                        bool
 	modelTime, toolTime, userWait, waitAtToolStart time.Duration
-	contextTokens, definitionTokens                int
 	usage                                          aiprot.Usage
 	compressionUsage                               aiprot.Usage
 	compressionTime                                time.Duration
@@ -43,6 +42,15 @@ func (display *runDisplay) reset() {
 }
 
 func (display *runDisplay) attach(options *protocol.OpenOptions) {
+	onCompression := options.Hooks.OnCompression
+	options.Hooks.OnCompression = func(ctx context.Context, info loopprot.CompressionInfo) error {
+		if onCompression != nil {
+			if err := onCompression(ctx, info); err != nil {
+				return err
+			}
+		}
+		return display.print(ctx, fmt.Sprintf("[context] compressed for next request · ~%d → ~%d tokens", info.BeforeTokens, info.AfterTokens))
+	}
 	onStart := options.Hooks.OnRunStart
 	options.Hooks.OnRunStart = func(ctx context.Context, info loopprot.RunStartInfo) error {
 		messages := info.Request.Messages
@@ -109,8 +117,6 @@ func (display *runDisplay) attach(options *protocol.OpenOptions) {
 		// Guardian time is already included in the enclosing tool duration.
 		display.modelTime += info.Duration
 		display.modelDiagnostic = modelFailure(info)
-		display.contextTokens = compression.MeasureRequest(info.Request)
-		display.definitionTokens = compression.MeasureRequest(aiprot.ModelRequest{Tools: info.Request.Tools})
 		display.finishReason = info.Response.FinishReason
 		if info.Error != nil {
 			return nil
@@ -205,11 +211,8 @@ func (display *runDisplay) finish(result loopprot.Result, err error, elapsed tim
 	}
 	fmt.Fprintf(display.output, "[run] %s · model %s · tools %s · waiting %s · total %s\n",
 		label, duration(display.modelTime), duration(display.toolTime), duration(display.userWait), duration(elapsed))
-	if display.contextTokens > 0 {
-		fmt.Fprintf(display.output, "[tokens] context estimate %d", display.contextTokens)
-		if display.definitionTokens > 0 {
-			fmt.Fprintf(display.output, " (tool definitions ~%d)", display.definitionTokens)
-		}
+	if display.usage != (aiprot.Usage{}) {
+		fmt.Fprint(display.output, "[tokens]")
 		display.printUsage(display.usage)
 	}
 	if display.compressionCalls > 0 {

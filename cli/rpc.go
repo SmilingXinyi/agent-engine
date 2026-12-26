@@ -153,6 +153,21 @@ func (s *rpcSession) receive(ctx context.Context, line []byte) error {
 		return s.fail(msg.ID, -32000, "initialize first")
 	}
 	switch msg.Method {
+	case "context/get":
+		if s.cancelTurn != nil {
+			return s.fail(msg.ID, -32002, "workspace busy")
+		}
+		var params struct {
+			Model string `json:"model,omitempty"`
+		}
+		if len(msg.Params) > 0 && protocol.DecodeJSON(msg.Params, &params) != nil {
+			return s.fail(msg.ID, -32602, "expected optional model")
+		}
+		usage, err := s.instance.ContextUsage(params.Model)
+		if err != nil {
+			return s.fail(msg.ID, -32602, "context unavailable")
+		}
+		return s.respond(msg.ID, usage)
 	case "turn/run":
 		if s.cancelTurn != nil {
 			return s.fail(msg.ID, -32002, "workspace busy")

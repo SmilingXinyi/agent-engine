@@ -14,6 +14,7 @@ export interface TurnResult {
   text: string;
   tools: ToolStatus[];
   usage: { inputTokens: number; outputTokens: number; totalTokens: number };
+  context?: { total: number; contextWindow?: number; windowPercent?: number; categories: Record<string, number> };
   error?: string;
 }
 

@@ -229,6 +229,11 @@ func TestContextCheckpointSkipsOldRawHistoryAcrossRunsAndReopen(t *testing.T) {
 		}
 		return answer("recorded"), nil
 	})}
+	var compactions []loopprot.CompressionInfo
+	options.Hooks.OnCompression = func(_ context.Context, info loopprot.CompressionInfo) error {
+		compactions = append(compactions, info)
+		return nil
+	}
 	instance := openTest(t, root, options)
 	for _, prompt := range []string{oldRaw, "second turn", "create checkpoint"} {
 		if _, err := instance.Execute(t.Context(), prompt); err != nil {
@@ -237,6 +242,13 @@ func TestContextCheckpointSkipsOldRawHistoryAcrossRunsAndReopen(t *testing.T) {
 	}
 	if summaryCalls != 1 {
 		t.Fatalf("summary calls=%d", summaryCalls)
+	}
+	if len(compactions) != 1 || compactions[0].SummarizedRounds == 0 || compactions[0].BeforeTokens == 0 || compactions[0].AfterTokens == 0 {
+		t.Fatalf("missing compression event: %+v", compactions)
+	}
+	usage, err := instance.ContextUsage("")
+	if err != nil || usage.Categories["summary"] == 0 || usage.Categories["toolDefinitions"] != 0 {
+		t.Fatalf("compressed context missing summary or counting disabled tools: %+v, %v", usage, err)
 	}
 	generatingAfterCheckpoint = true
 	if _, err := instance.Execute(t.Context(), followup); err != nil {
@@ -292,6 +304,10 @@ func TestContextCheckpointSkipsOldRawHistoryAcrossRunsAndReopen(t *testing.T) {
 	}
 	if len(instance.History()) != 0 {
 		t.Fatal("reset left history visible")
+	}
+	usage, err = instance.ContextUsage("")
+	if err != nil || usage.Categories["summary"] != 0 || usage.Categories["conversation"] != 0 {
+		t.Fatalf("reset context retained history: %+v, %v", usage, err)
 	}
 	if _, err := os.Stat(instance.contextCheckpointPath()); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("reset left the checkpoint: %v", err)

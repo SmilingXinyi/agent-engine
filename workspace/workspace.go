@@ -36,6 +36,7 @@ type Workspace struct {
 	usePresetWindow bool
 	options         protocol.OpenOptions
 	system          string
+	skillListing    string
 	tools           []loopprot.Tool
 	readOnly        map[string]bool
 	subagents       map[string]bool
@@ -118,7 +119,8 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	tools, mcpConfig, instructions, err := loadResources(root, string(projectInstructions), options.AskUser, options.BuiltinSkills...)
+	var skillListing string
+	tools, mcpConfig, instructions, err := loadResourcesWithListing(root, string(projectInstructions), options.AskUser, &skillListing, options.BuiltinSkills...)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +143,7 @@ func Open(ctx context.Context, directory string, options protocol.OpenOptions) (
 	lifetime, stop := context.WithCancel(ctx)
 	workspace := &Workspace{
 		root: root, config: config, turnModels: turnModels, usePresetWindow: usePresetWindow, options: options,
-		tools: tools, lock: lock, lifetime: lifetime, stopLifetime: stop,
+		tools: tools, lock: lock, lifetime: lifetime, stopLifetime: stop, skillListing: skillListing,
 	}
 	lock = nil // Workspace now owns the lock.
 	if options.Approval == protocol.ApprovalAuto {

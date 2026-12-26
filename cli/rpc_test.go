@@ -125,6 +125,35 @@ func (p *rpcPipe) close(t *testing.T) {
 const hello = `{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocolVersion":1,"confirmTool":true}}`
 const writeRequest = `{"jsonrpc":"2.0","id":"write","method":"turn/run","params":{"prompt":"write"}}`
 
+func TestRPCContextTracksCompletedTurn(t *testing.T) {
+	root := machineProject(t)
+	p := startRPC(t, root)
+	p.send(t, hello)
+	if msg := p.next(t); msg.Error != nil {
+		t.Fatal(msg.Error)
+	}
+	p.send(t, `{"jsonrpc":"2.0","id":1,"method":"context/get","params":{}}`)
+	var initial struct {
+		Total int `json:"total"`
+	}
+	if err := json.Unmarshal(p.next(t).Result, &initial); err != nil || initial.Total == 0 {
+		t.Fatalf("initial: %+v %v", initial, err)
+	}
+	p.send(t, `{"jsonrpc":"2.0","id":2,"method":"turn/run","params":{"prompt":"hello"}}`)
+	var result wire.TurnResult
+	if err := json.Unmarshal(p.next(t).Result, &result); err != nil || result.Context == nil || result.Context.Total <= initial.Total {
+		t.Fatalf("turn: %+v %v", result, err)
+	}
+	p.send(t, `{"jsonrpc":"2.0","id":3,"method":"context/get","params":{}}`)
+	var current struct {
+		Total int `json:"total"`
+	}
+	if err := json.Unmarshal(p.next(t).Result, &current); err != nil || current.Total != result.Context.Total {
+		t.Fatalf("current: %+v %v", current, err)
+	}
+	p.close(t)
+}
+
 func TestRPCValidationAndWorkspaceOwnership(t *testing.T) {
 	root := machineProject(t)
 	p := startRPC(t, root)

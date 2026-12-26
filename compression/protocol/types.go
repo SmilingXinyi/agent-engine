@@ -87,6 +87,14 @@ type ContextUsage struct {
 	Percent float64 `json:"percent"`
 }
 
+// ContextBreakdown estimates the current model-visible input by category.
+type ContextBreakdown struct {
+	Total         int            `json:"total"`
+	ContextWindow int            `json:"contextWindow,omitempty"`
+	WindowPercent *float64       `json:"windowPercent,omitempty"`
+	Categories    map[string]int `json:"categories"`
+}
+
 // ToolArchive records the complete tool result and its position after any
 // history summarization, before the result itself was replaced.
 type ToolArchive struct {

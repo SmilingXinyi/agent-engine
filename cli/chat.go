@@ -116,6 +116,9 @@ func chat(ctx context.Context, directory string, options protocol.OpenOptions, i
 		started := time.Now()
 		result := state.run(lifetime, instance, prompts, interactions, signals, prompt.text)
 		display.finish(result.result, result.err, time.Since(started))
+		if usage, usageErr := instance.ContextUsage(state.model); usageErr == nil {
+			printContext(output, usage, false)
+		}
 		if result.exiting {
 			return errors.Join(ctx.Err(), result.inputErr)
 		}
@@ -151,7 +154,7 @@ func (turns *chatTurns) readPrompt(ctx context.Context, instance *workspace.Work
 		case "/exit":
 			return turnPrompt{}, io.EOF
 		case "/help":
-			fmt.Fprintln(turns.output, "/help show commands · /history show JSON · /compress summarize context · /reset clear context · /exit close workspace")
+			fmt.Fprintln(turns.output, "/help show commands · /context show usage · /history show JSON · /compress summarize context · /reset clear context · /exit close workspace")
 			fmt.Fprintln(turns.output, "/model [model-id] select the model for subsequent turns")
 			fmt.Fprintln(turns.output, "Ask in chat to configure this workspace, add an MCP server, or install a skill. Reopen to load changes.")
 			fmt.Fprintln(turns.output, "/loop [single|dual] set next turn mode · /queue show queue · /queue resume continue queue · /steer retry resend unapplied steering")
@@ -176,15 +179,29 @@ func (turns *chatTurns) readPrompt(ctx context.Context, instance *workspace.Work
 				return turnPrompt{}, err
 			}
 			fmt.Fprintln(turns.output, string(content))
+		case "/context":
+			usage, err := instance.ContextUsage(turns.model)
+			if err != nil {
+				fmt.Fprintf(turns.output, "Context unavailable: %v\n", err)
+			} else {
+				printContext(turns.output, usage, true)
+			}
 		case "/compress":
 			fmt.Fprintln(turns.output, "Compressing context…")
+			before, beforeErr := instance.ContextUsage(turns.model)
 			report, err := instance.Compress(ctx, turns.model)
 			if err != nil {
 				fmt.Fprintf(turns.output, "Context compression failed: %v\n", err)
 			} else if report.SummarizedRounds == 0 {
 				fmt.Fprintln(turns.output, "No context rounds to compress.")
 			} else {
-				fmt.Fprintf(turns.output, "Context compressed · %d rounds · ~%d → ~%d tokens\n", report.SummarizedRounds, report.Before.Tokens, report.After.Tokens)
+				after, afterErr := instance.ContextUsage(turns.model)
+				if beforeErr == nil && afterErr == nil {
+					fmt.Fprintf(turns.output, "Context compressed · %d rounds · ~%d → ~%d tokens\n", report.SummarizedRounds, before.Total, after.Total)
+					printContext(turns.output, after, false)
+				} else {
+					fmt.Fprintf(turns.output, "Context compressed · %d rounds\n", report.SummarizedRounds)
+				}
 			}
 		case "/reset":
 			fmt.Fprintln(turns.output, "Reset current context (audit history is retained)?")

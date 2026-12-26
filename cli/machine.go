@@ -79,6 +79,9 @@ func executePrompt(ctx context.Context, instance *workspace.Workspace, params wi
 		Usage: wire.TokenUsage{InputTokens: result.Usage.InputTokens, OutputTokens: result.Usage.OutputTokens, TotalTokens: result.Usage.TotalTokens},
 		Tools: make([]wire.ToolStatus, 0, len(result.ToolCalls)),
 	}
+	if usage, contextErr := instance.ContextUsage(params.Model); contextErr == nil {
+		out.Context = &usage
+	}
 	for _, tool := range result.ToolCalls {
 		out.Tools = append(out.Tools, toolStatus(tool.Call, tool.Confirmation, tool.Result.IsError || tool.Error != ""))
 	}

@@ -181,6 +181,8 @@ func (info SteeringInfo) Clone() SteeringInfo {
 	return info
 }
 
+func (info CompressionInfo) Clone() CompressionInfo { return info }
+
 // Clone copies mutable execution records independently of the original result.
 func (result Result) Clone() Result {
 	result.LastResponse = result.LastResponse.Clone()

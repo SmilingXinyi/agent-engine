@@ -19,6 +19,8 @@ try {
   const result = await engine.run("write");
   assert.equal(result.stopReason, "natural");
   assert.equal(result.usage.totalTokens, 8);
+  assert.ok(result.context?.total > 0);
+  assert.ok(result.context?.categories.toolDefinitions > 0);
   assert.equal(result.tools[0].status, "completed");
   assert.equal(await readFile(note, "utf8"), "hello");
   assert.deepEqual(events.filter(e => e.runId === result.runId).map(e => e.type), [

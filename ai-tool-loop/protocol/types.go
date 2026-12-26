@@ -173,13 +173,24 @@ type ToolCallRecord struct {
 // an error stops execution; end-hook errors are joined with the original error.
 // Panics become errors.
 type Hooks struct {
-	OnRunStart  func(context.Context, RunStartInfo) error
-	OnRunEnd    func(context.Context, RunEndInfo) error
-	OnStepStart func(context.Context, StepStartInfo) error
-	OnStepEnd   func(context.Context, StepEndInfo) error
-	OnSteering  func(context.Context, SteeringInfo) error
-	OnToolStart func(context.Context, ToolStartInfo) error
-	OnToolEnd   func(context.Context, ToolEndInfo) error
+	OnRunStart    func(context.Context, RunStartInfo) error
+	OnRunEnd      func(context.Context, RunEndInfo) error
+	OnStepStart   func(context.Context, StepStartInfo) error
+	OnStepEnd     func(context.Context, StepEndInfo) error
+	OnSteering    func(context.Context, SteeringInfo) error
+	OnToolStart   func(context.Context, ToolStartInfo) error
+	OnToolEnd     func(context.Context, ToolEndInfo) error
+	OnCompression func(context.Context, CompressionInfo) error
+}
+
+// CompressionInfo describes the estimate for a pending model request.
+type CompressionInfo struct {
+	RunID              string
+	Step               int
+	BeforeTokens       int
+	AfterTokens        int
+	SummarizedRounds   int
+	TrimmedToolResults int
 }
 
 // SteeringInfo identifies a user message being added to the next model request.

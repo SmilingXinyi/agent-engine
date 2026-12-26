@@ -20,6 +20,7 @@ class TurnResult:
     usage: dict[str, int]
     tools: list[dict[str, str]]
     error: str | None = None
+    context: Record | None = None
 
 
 class RPCError(RuntimeError):
@@ -93,7 +94,7 @@ class AgentEngine:
             result = self._receive(request_id)
             return TurnResult(
                 result["runId"], result["stopReason"], result["text"],
-                result["usage"], result["tools"], result.get("error"),
+                result["usage"], result["tools"], result.get("error"), result.get("context"),
             )
         except RPCError:
             raise

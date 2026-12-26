@@ -207,6 +207,10 @@ func lockWorkspace(root string) (*os.File, error) {
 }
 
 func loadResources(root, instructions string, askUser toolsprot.AskUserFunc, builtinSkills ...skillprot.Skill) ([]loopprot.Tool, mcpprot.Config, string, error) {
+	return loadResourcesWithListing(root, instructions, askUser, nil, builtinSkills...)
+}
+
+func loadResourcesWithListing(root, instructions string, askUser toolsprot.AskUserFunc, listingOut *string, builtinSkills ...skillprot.Skill) ([]loopprot.Tool, mcpprot.Config, string, error) {
 	agents := filepath.Join(root, ".agents")
 	content, err := protocol.ReadYAMLConfig(filepath.Join(agents, toolsConfigName))
 	if err != nil {
@@ -242,6 +246,9 @@ func loadResources(root, instructions string, askUser toolsprot.AskUserFunc, bui
 		return nil, mcpConfig, "", fmt.Errorf("read workspace prompt: %w", err)
 	}
 	listing := agentskill.BuildListing(skills)
+	if listingOut != nil {
+		*listingOut = listing
+	}
 	contextParts := []string{}
 	for _, part := range []string{string(prompt), instructions, listing} {
 		if part != "" {

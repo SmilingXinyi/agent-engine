@@ -63,6 +63,8 @@ def python_client(binary, root):
         assert engine.run("ask").text == "blue"
         result = engine.run("write")
         assert result.stop_reason == "natural" and result.usage["totalTokens"] == 8
+        assert result.context is not None and result.context["total"] > 0
+        assert result.context["categories"]["toolDefinitions"] > 0
         assert result.tools[0]["status"] == "completed"
         assert (root / "note").read_text() == "hello"
         assert [e["type"] for e in events if e["runId"] == result.run_id] == [

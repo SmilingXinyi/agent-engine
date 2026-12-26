@@ -331,7 +331,7 @@ func (turns *chatTurns) activeInput(steering *loopprot.Steering, line inputLine,
 		} else {
 			fmt.Fprintln(turns.output, "[steer] turn ended · /steer retry to resend")
 		}
-	case "/queue resume", "/reset", "/history", "/help", "/compress":
+	case "/queue resume", "/reset", "/history", "/help", "/compress", "/context":
 		fmt.Fprintln(turns.output, "Command available after the turn ends.")
 	default:
 		if steering.Submit(line.text) == nil {

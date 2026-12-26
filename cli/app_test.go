@@ -77,7 +77,7 @@ func TestDisplaySeparatesCompressionUsage(t *testing.T) {
 	respond(compressionprot.PurposeToolResultSummary, 200, time.Second)
 	display.finish(loopprot.Result{}, nil, 5*time.Second)
 	got := output.String()
-	if !strings.Contains(got, "model 3s · tools") || !strings.Contains(got, "[tokens] context estimate") ||
+	if !strings.Contains(got, "model 3s · tools") || !strings.Contains(got, "[tokens]") ||
 		!strings.Contains(got, "provider input 10 · output 2 · reasoning 1 · total 12\n") ||
 		!strings.Contains(got, "[compression] calls 2 · model 2s · provider input 300 · output 4 · reasoning 2 · total 304\n") ||
 		strings.Contains(got, "_summary") {
@@ -293,7 +293,7 @@ func TestChatConfirmationHistoryAndReset(t *testing.T) {
 		t.Fatalf("content=%s err=%v", content, err)
 	}
 	if !strings.Contains(output.String(), "Execute write_file") || !strings.Contains(output.String(), "Context reset.") ||
-		!strings.Contains(output.String(), "tokens ~") || !strings.Contains(output.String(), "tool definitions ~") || strings.Contains(output.String(), "[system]") {
+		!strings.Contains(output.String(), "tokens ~") || !strings.Contains(output.String(), "[context] estimated") || strings.Contains(output.String(), "[system]") {
 		t.Fatal(output.String())
 	}
 	reopened, err := workspace.Open(t.Context(), root, options)

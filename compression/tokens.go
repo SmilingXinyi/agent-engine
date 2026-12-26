@@ -2,11 +2,73 @@ package compression
 
 import (
 	"encoding/json"
+	"strings"
 	"unicode/utf8"
 
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	"github.com/SmilingXinyi/agent-engine/compression/protocol"
 )
+
+// MeasureBreakdown partitions the same estimate used by MeasureRequest.
+// skillListing is the exact listing embedded in the system message.
+func MeasureBreakdown(request aiprot.ModelRequest, window int, skillListing string) protocol.ContextBreakdown {
+	result := protocol.ContextBreakdown{ContextWindow: window, Categories: map[string]int{}}
+	add := func(category string, tokens int) { result.Categories[category] += tokens }
+	for _, message := range request.Messages {
+		add("overhead", 4+textTokens(string(message.Role))+textTokens(message.Name))
+		if len(message.ProviderOptions) > 0 {
+			options, _ := json.Marshal(message.ProviderOptions)
+			add("overhead", textTokens(string(options)))
+		}
+		category := "conversation"
+		if message.Role == aiprot.RoleSystem || message.Role == aiprot.RoleDeveloper {
+			category = "system"
+		}
+		if protocol.IsSummary(message) {
+			category = "summary"
+		}
+		for _, part := range message.Parts {
+			partCategory := category
+			if part.Type == aiprot.ContentReasoning && category != "summary" {
+				partCategory = "reasoning"
+			}
+			if part.ToolCall != nil {
+				partCategory = "toolCalls"
+			}
+			if part.ToolResult != nil {
+				partCategory = "toolResults"
+				if protocol.IsToolResultSummary(part.ToolResult) {
+					partCategory = "summary"
+				} else if part.ToolResult.ToolName == "get_skill" && !part.ToolResult.IsError {
+					partCategory = "skills"
+				}
+			}
+			count := contentTokens([]aiprot.ContentPart{part})
+			if category == "system" && skillListing != "" && strings.Contains(part.Text, skillListing) {
+				// Preserve total despite the estimator's rounding at boundaries.
+				skillCount := min(count, textTokens(skillListing))
+				add("skills", skillCount)
+				count -= skillCount
+			}
+			add(partCategory, count)
+		}
+	}
+	if len(request.Tools) > 0 {
+		definitions, _ := json.Marshal(request.Tools)
+		add("toolDefinitions", textTokens(string(definitions)))
+	}
+	if request.OutputFormat != nil {
+		add("outputSchema", textTokens(string(request.OutputFormat.Schema)))
+	}
+	for _, tokens := range result.Categories {
+		result.Total += tokens
+	}
+	if window > 0 {
+		percent := float64(result.Total) * 100 / float64(window)
+		result.WindowPercent = &percent
+	}
+	return result
+}
 
 // Measure estimates model-visible message tokens. A zero window reports only
 // the token count. Percent can exceed 100.

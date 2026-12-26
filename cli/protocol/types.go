@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+
+	compressionprot "github.com/SmilingXinyi/agent-engine/compression/protocol"
 )
 
 // Options supplies streams and an optional signal channel. The caller registers
@@ -60,12 +62,13 @@ type ToolStatus struct {
 }
 
 type TurnResult struct {
-	RunID      string       `json:"runId"`
-	StopReason string       `json:"stopReason"`
-	Text       string       `json:"text"`
-	Usage      TokenUsage   `json:"usage"`
-	Tools      []ToolStatus `json:"tools"`
-	Error      string       `json:"error,omitempty"`
+	RunID      string                            `json:"runId"`
+	StopReason string                            `json:"stopReason"`
+	Text       string                            `json:"text"`
+	Usage      TokenUsage                        `json:"usage"`
+	Tools      []ToolStatus                      `json:"tools"`
+	Error      string                            `json:"error,omitempty"`
+	Context    *compressionprot.ContextBreakdown `json:"context,omitempty"`
 }
 
 type TokenUsage struct {

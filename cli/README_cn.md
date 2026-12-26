@@ -58,15 +58,16 @@ agent-engine chat
 | `agent-engine -c [目录]` | 回显历史消息和工具摘要，再继续对话。也可用 `chat -c` |
 | `agent-engine chat --verbose [目录]` | 显示调用 ID、可用的退出码和工具结果预览 |
 
-目录默认为当前目录。选项放在目录参数前。每轮会显示停止原因、模型与工具耗时、等待用户耗时及 token 用量。模型回复以完整消息显示。`[tokens]` 显示主请求的上下文估算和本轮除压缩外的供应商用量。发生压缩时，`[compression]` 单列调用次数、耗时和供应商用量。逐次记录见 `.agents/state/compression.ndjson`。
+目录默认为当前目录。选项放在目录参数前。每轮会显示停止原因、模型与工具耗时、等待用户耗时及 token 用量。模型回复以完整消息显示。`[context]` 显示当前有效上下文的估算和窗口使用率，`/context` 显示分类占比。`[tokens]` 显示本轮除压缩外的供应商用量。发生压缩时，`[compression]` 单列调用次数、耗时和供应商用量。逐次记录见 `.agents/state/compression.ndjson`。
 
-`[tool]` 分别估算每次调用和结果的 token 数，`[tokens]` 单列上下文中工具定义的估算值。使用 `--verbose` 可在无历史时查看系统提示词。执行中按 Ctrl+C 取消后可直接发送下一条消息继续。最新一轮的[诊断记录](../workspace/README_cn.md#ndjson-与中断恢复)保存在 `.agents/state/turns/latest.ndjson`，包含明文认证头和原始请求、响应。
+`[tool]` 分别估算每次调用和结果的 token 数，`/context` 单列工具定义与已加载 Skill 的估算值。压缩后基于保留的上下文重新计算。使用 `--verbose` 可在无历史时查看系统提示词。执行中按 Ctrl+C 取消后可直接发送下一条消息继续。最新一轮的[诊断记录](../workspace/README_cn.md#ndjson-与中断恢复)保存在 `.agents/state/turns/latest.ndjson`，包含明文认证头和原始请求、响应。
 
 工具结果超出上下文窗口时，选 `1. Yes` 压缩并继续，选 `2. No` 停止并保留本轮，选 `3. Withdraw this turn` 撤回整轮。撤回后，后续请求和 `/history` 都不再包含本轮输入、回复和工具结果。审计日志仍保留，已执行的工具操作不会回滚。
 
 | 对话命令 | 用途 |
 | --- | --- |
 | `/help` | 查看对话命令和按键 |
+| `/context` | 查看当前上下文估算和分类占比 |
 | `/history` | 查看最近一次重置后的完整消息 JSON |
 | `/compress` | 立即压缩已保存的上下文，保留审计历史 |
 | `/reset` | 经确认后开启新上下文，保留审计历史 |

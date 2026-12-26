@@ -114,6 +114,8 @@ with AgentEngine(
 
 审批沿用 Workspace 默认策略。缺少审批回调时拒绝需确认的工具，缺少回答回调时提问会失败。可在 `.agents/workspace.yaml` 设置 `turnTimeoutSeconds` 限制整轮时长，包括等待回答的时间。运行中继续读取消息，避免管道阻塞。
 
+`turn/run` 返回的 `context` 包含当前有效上下文的估算、窗口及分类。空闲时可以通过 `context/get`（可选 `model` 参数）单独查询。估算与供应商累计计费用量 `usage` 分开。
+
 ### 判断执行结果
 
 只有原 `turn/run` 的响应代表本轮结束。例子如下。

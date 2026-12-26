@@ -184,6 +184,16 @@ func (loop *Loop) runSteps(ctx context.Context, request protocol.Request, tools 
 				}
 				return contextMessages, compactErr
 			}
+			if report.SummarizedRounds > 0 || report.TrimmedToolResults > 0 {
+				before := request.ModelCallWithProtectedTail(stepMessages, result.RunID, "", step, protectedTail)
+				after := request.ModelCallWithProtectedTail(report.Messages, result.RunID, "", step, protectedTail)
+				info := protocol.CompressionInfo{RunID: result.RunID, Step: step,
+					BeforeTokens: compression.MeasureRequest(before), AfterTokens: compression.MeasureRequest(after),
+					SummarizedRounds: report.SummarizedRounds, TrimmedToolResults: report.TrimmedToolResults}
+				if hookErr := notify(ctx, "compression", request.Options.Hooks.OnCompression, info); hookErr != nil {
+					return contextMessages, hookErr
+				}
+			}
 			stepMessages = report.Messages
 		}
 		messageStart := len(result.Messages)
