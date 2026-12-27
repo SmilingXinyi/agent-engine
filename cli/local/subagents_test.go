@@ -1,4 +1,4 @@
-package workspace
+package local
 
 import (
 	"context"
@@ -13,9 +13,9 @@ import (
 
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	"github.com/SmilingXinyi/agent-engine/compression"
 	mcpprot "github.com/SmilingXinyi/agent-engine/mcp-runtime/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
 
 func writeRole(t *testing.T, root, name, model, tools string) string {

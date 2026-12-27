@@ -13,8 +13,8 @@ import (
 
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	"github.com/knz/bubbline"
 )
 
@@ -176,7 +176,7 @@ func (completion turnCompletion) completedNormally() bool {
 	}
 }
 
-func (turns *chatTurns) run(ctx context.Context, instance *workspace.Workspace, prompts *chatInput, interactions terminalInteractions, signals <-chan os.Signal, text string) turnCompletion {
+func (turns *chatTurns) run(ctx context.Context, instance *local.Workspace, prompts *chatInput, interactions terminalInteractions, signals <-chan os.Signal, text string) turnCompletion {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	options := protocol.TurnOptions{Mode: turns.mode, Model: turns.model}

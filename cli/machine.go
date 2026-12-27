@@ -13,9 +13,9 @@ import (
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loop "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
 	tools "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	wire "github.com/SmilingXinyi/agent-engine/cli/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
 
 const maxInputBytes = 8 << 20
@@ -44,7 +44,7 @@ func runMachine(parent context.Context, command, directory string, jsonOutput bo
 	if len(content) > maxInputBytes || !utf8.Valid(content) || strings.TrimSpace(string(content)) == "" {
 		return errors.New("exec expects a nonempty UTF-8 prompt of at most 8 MiB on stdin")
 	}
-	instance, err := workspace.Open(ctx, directory, machineOptions())
+	instance, err := local.Open(ctx, directory, machineOptions())
 	if err != nil {
 		return err
 	}
@@ -72,7 +72,7 @@ func machineOptions() protocol.OpenOptions {
 }
 
 // Wait for workspace journaling and checkpoints before reporting completion.
-func executePrompt(ctx context.Context, instance *workspace.Workspace, params wire.RunParams) wire.TurnResult {
+func executePrompt(ctx context.Context, instance *local.Workspace, params wire.RunParams) wire.TurnResult {
 	result, err := instance.ExecuteTurn(ctx, params.Prompt, protocol.TurnOptions{Model: params.Model})
 	out := wire.TurnResult{
 		RunID: result.RunID, StopReason: string(result.StopReason), Text: result.LastResponse.Message.Text(),

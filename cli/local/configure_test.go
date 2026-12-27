@@ -1,4 +1,4 @@
-package workspace
+package local
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 )
 
 func TestConfigureFromProjectWithoutOpeningWorkspace(t *testing.T) {

@@ -8,8 +8,8 @@ import (
 
 	loop "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
 	tools "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	wire "github.com/SmilingXinyi/agent-engine/cli/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
 
 func (s *rpcSession) progressHooks() loop.Hooks {

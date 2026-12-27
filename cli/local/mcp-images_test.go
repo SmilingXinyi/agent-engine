@@ -1,4 +1,4 @@
-package workspace
+package local
 
 import (
 	"bytes"
@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	mcpprot "github.com/SmilingXinyi/agent-engine/mcp-runtime/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
 
 const testMCPImage = "\x89PNG\r\n\x1a\nfixture"

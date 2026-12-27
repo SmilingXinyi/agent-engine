@@ -1,4 +1,4 @@
-package workspace
+package local
 
 import (
 	"context"
@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	compressionprot "github.com/SmilingXinyi/agent-engine/compression/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
 
 func TestCompressPersistsModelContext(t *testing.T) {

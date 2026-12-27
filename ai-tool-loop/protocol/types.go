@@ -144,10 +144,13 @@ type Result struct {
 	// ContextMessages is the resumable working history when compression is
 	// enabled. Messages holds the full execution record.
 	ContextMessages []aiprot.Message
-	Steps           []StepResult
-	ToolCalls       []ToolCallRecord
-	Usage           aiprot.Usage
-	StopReason      StopReason
+	// IncompleteTail counts trailing Messages omitted from ContextMessages
+	// by a failed or step-limited final step. Pair its tool calls before reuse.
+	IncompleteTail int
+	Steps          []StepResult
+	ToolCalls      []ToolCallRecord
+	Usage          aiprot.Usage
+	StopReason     StopReason
 }
 
 type StepResult struct {
@@ -159,9 +162,11 @@ type StepResult struct {
 }
 
 type ToolCallRecord struct {
-	Step   int
-	Call   aiprot.ToolCall
-	Result aiprot.ToolResult
+	// ExecutionStarted distinguishes dispatch from approval or hook failure.
+	ExecutionStarted bool
+	Step             int
+	Call             aiprot.ToolCall
+	Result           aiprot.ToolResult
 	// Confirmation is nil when no decision was returned successfully.
 	Confirmation *ToolConfirmationDecision
 	Error        string

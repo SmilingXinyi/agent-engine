@@ -1,4 +1,4 @@
-package workspace
+package local
 
 import (
 	"encoding/json"
@@ -11,9 +11,9 @@ import (
 	agentprot "github.com/SmilingXinyi/agent-engine/agent/protocol"
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	"github.com/SmilingXinyi/agent-engine/compression"
 	compressionprot "github.com/SmilingXinyi/agent-engine/compression/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
 
 // ContextUsage reports the effective context while the workspace is idle.
@@ -117,9 +117,6 @@ func (workspace *Workspace) saveCheckpoint(sequence uint64, runID string, messag
 	if !slices.ContainsFunc(messages, compressionprot.IsCompactedMessage) {
 		return nil
 	}
-	// Agent prepends the current workspace system prompt. Rebuild it on
-	// each run from the current workspace configuration.
-	messages = messages[1:]
 	checkpoint := &contextCheckpoint{
 		Version: contextCheckpointVersion, Sequence: sequence,
 		RunID: runID, Messages: make([]aiprot.Message, len(messages)),

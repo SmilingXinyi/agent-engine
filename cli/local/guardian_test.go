@@ -1,8 +1,7 @@
-package workspace
+package local
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,8 +10,8 @@ import (
 
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	mcpprot "github.com/SmilingXinyi/agent-engine/mcp-runtime/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
 
 func TestAutoReviewBatch(t *testing.T) {
@@ -81,21 +80,6 @@ func TestAutoReviewBatch(t *testing.T) {
 	}
 }
 
-func TestGuardianRejectsInvalidResponses(t *testing.T) {
-	truncated := answer(`{"outcome":"allow","rationale":"ok"}`)
-	truncated.FinishReason = aiprot.FinishLength
-	for _, response := range []aiprot.ModelResponse{
-		truncated,
-		answer(`{"outcome":"allow","rationale":"ok","extra":true}`),
-		answer(`{"outcome":"allow","rationale":"ok"} {}`),
-		answer(`{"outcome":"unknown","rationale":"unclear"}`),
-	} {
-		if decision, err := guardianDecision(response); err == nil || decision.Approved {
-			t.Fatalf("accepted invalid response: %+v", response)
-		}
-	}
-}
-
 func TestGuardianFailure(t *testing.T) {
 	for _, scenario := range []string{"malformed", "unavailable", "cancelled"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -142,24 +126,5 @@ func TestGuardianFailure(t *testing.T) {
 				t.Fatalf("unexpected execution manual=%d err=%v", manual, err)
 			}
 		})
-	}
-}
-
-func TestRiskFieldCollisionAndLocalReview(t *testing.T) {
-	workspace := Workspace{riskFields: map[string]string{}}
-	tools := []loopprot.Tool{{Definition: aiprot.ToolDefinition{Name: "api", InputSchema: json.RawMessage(`{"type":"object","properties":{"risk_level":{"type":"integer"}}}`)}, Execute: func(_ context.Context, raw json.RawMessage) (aiprot.ToolResult, error) {
-		if string(raw) != `{"risk_level":7}` {
-			t.Fatal(string(raw))
-		}
-		return aiprot.ToolResult{}, nil
-	}}}
-	if err := workspace.prepareRiskFields(tools); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tools[0].Execute(t.Context(), json.RawMessage(`{"risk_level":7,"_risk_level":"medium"}`)); err != nil {
-		t.Fatal(err)
-	}
-	if !destructiveAction("repo_deleteFile", nil) || !destructiveAction("system_service", map[string]json.RawMessage{"action": json.RawMessage(`"restart"`)}) || destructiveAction("apply_patch", map[string]json.RawMessage{"patch": json.RawMessage(`"delete"`)}) {
-		t.Fatal("unexpected action classification")
 	}
 }

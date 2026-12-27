@@ -1,4 +1,4 @@
-package workspace
+package local
 
 import (
 	"bytes"
@@ -17,9 +17,9 @@ import (
 
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	"github.com/SmilingXinyi/agent-engine/compression"
 	compressionprot "github.com/SmilingXinyi/agent-engine/compression/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
 
 func readTrace(t *testing.T, root, id string) []traceRecord {

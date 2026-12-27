@@ -1,4 +1,4 @@
-package workspace
+package local
 
 import (
 	"context"
@@ -11,8 +11,8 @@ import (
 
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	compressionprot "github.com/SmilingXinyi/agent-engine/compression/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
 
 const checkpointSummary = `{"user_goal":"long-lived goal","decisions":"","key_facts":"","open_items":"","agreements":"","keep_recent_rounds":1}`

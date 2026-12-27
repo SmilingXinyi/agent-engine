@@ -23,9 +23,9 @@ import (
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	"github.com/SmilingXinyi/agent-engine/ai-sdk/providers/openai"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local"
 	mcpruntime "github.com/SmilingXinyi/agent-engine/mcp-runtime"
 	mcpprot "github.com/SmilingXinyi/agent-engine/mcp-runtime/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace"
 )
 
 type options struct {
@@ -82,7 +82,7 @@ func run(ctx context.Context, settings options) (err error) {
 	if err != nil {
 		return err
 	}
-	config, err := workspace.LoadMCPConfig(settings.configPath)
+	config, err := local.LoadMCPConfig(settings.configPath)
 	if err != nil {
 		return err
 	}

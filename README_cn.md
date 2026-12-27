@@ -34,12 +34,13 @@ agent-engine chat
 
 ## 架构
 
-`cli → workspace → agent → ai-tool-loop → ai-sdk`。Workspace 管理配置、资源和会话历史，Agent 负责组装上下文，工具执行由同一套循环处理。
+`cli → workspace → agent → ai-tool-loop → ai-sdk`。宿主提供配置、资源与会话状态，Agent 负责组装上下文，工具执行由同一套循环处理。
 
 | 模块 | 职责 |
 | --- | --- |
 | [cli](./cli/README_cn.md) | 命令、终端输入输出和审批 |
-| [workspace](./workspace/README_cn.md) | 项目配置、MCP 和 Skills 装配、NDJSON 历史 |
+| [workspace](./workspace/README_cn.md) | 可嵌入运行时，显式传入和返回 State。见 [HTTP 示例](./examples/workspace-http/README.md) |
+| [cli/local](./cli/local/README_cn.md) | 项目配置、MCP 和 Skills 装配、NDJSON 历史 |
 | [agent](./agent/README_cn.md) | 组装 Prompt 和对话上下文 |
 | [ai-tool-loop](./ai-tool-loop/README_cn.md) | 驱动模型与工具循环，记录执行过程 |
 | [ai-sdk](./ai-sdk/README_cn.md) | 模型请求、流式响应和供应商接口 |
@@ -63,7 +64,7 @@ agent-engine chat
 | Engine 历史工具调用/结果校验 | 重写到 Agent 的上下文校验中 | 不将孤立、错配、未完成的工具批次传给模型 |
 | Engine 工厂、重复消息类型、生命周期桥接、DebugSink | 由 SDK Client / Hooks 和 loop 记录承担 | 一种协议、一套循环、一套可观测性，不建第二个抽象层 |
 | Engine 按消息数裁剪、隐式 system 覆盖、工具环境注入 | ai-tool-loop 按完整轮次裁剪模型输入，system 始终保留；其他能力暂不引入 | 保持工具批次完整及完整执行记录；消息与参数保持显式输入 |
-| Engine 会话持久化 | 由 workspace 编排模块提供项目独立的 NDJSON 历史及中断恢复 | Agent 和 loop 保持无状态 |
+| Engine 会话持久化 | 由 cli/local 提供项目独立的 NDJSON 历史及中断恢复 | Agent 和 loop 保持无状态 |
 | Engine 流式、外部工具续接、参数改写 | 保持当前范围，暂缓 | 这些能力需要独立契约与真实调用场景 |
 
 MCP 图片等非文本结果目前仍序列化为 JSON 文本。这与旧实现相同，不是视觉输入适配；截图体积和上下文预算应在明确模型格式后单独处理。不能仅按消息数量切片来解决 token 成本。

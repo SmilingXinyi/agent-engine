@@ -7,8 +7,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/SmilingXinyi/agent-engine/workspace"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	"github.com/knz/bubbline"
 )
 
@@ -26,7 +26,7 @@ func configure(ctx context.Context, directory string, input io.ReadCloser, outpu
 			cancel()
 		}
 	}()
-	applied, err := workspace.Configure(runCtx, directory, protocol.ConfigureOptions{
+	applied, err := local.Configure(runCtx, directory, protocol.ConfigureOptions{
 		Review: func(ctx context.Context, changes []protocol.ConfigChange, missing []string) (bool, error) {
 			for _, item := range missing {
 				fmt.Fprintf(output, "Needs input · %s\n", terminalText(item, 500, false))

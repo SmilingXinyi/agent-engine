@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SmilingXinyi/agent-engine/cli/local"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	wire "github.com/SmilingXinyi/agent-engine/cli/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
 
 func machineProject(t *testing.T) string {
@@ -191,7 +191,7 @@ func TestRPCValidationAndWorkspaceOwnership(t *testing.T) {
 		t.Fatal(msg)
 	}
 	p.close(t)
-	instance, err := workspace.Open(t.Context(), root, protocol.OpenOptions{})
+	instance, err := local.Open(t.Context(), root, protocol.OpenOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

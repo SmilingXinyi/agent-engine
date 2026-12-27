@@ -5,11 +5,13 @@ go 1.26.10
 require (
 	charm.land/bubbletea/v2 v2.2.0
 	charm.land/glamour/v2 v2.1.0
+	github.com/SmilingXinyi/agent-engine/agent v0.0.0
 	github.com/SmilingXinyi/agent-engine/agent-skill v0.0.0
 	github.com/SmilingXinyi/agent-engine/ai-sdk v0.7.0
 	github.com/SmilingXinyi/agent-engine/ai-tool-loop v0.1.0
 	github.com/SmilingXinyi/agent-engine/ai-tools v0.0.0
 	github.com/SmilingXinyi/agent-engine/compression v0.0.0
+	github.com/SmilingXinyi/agent-engine/mcp-runtime v0.0.0
 	github.com/SmilingXinyi/agent-engine/workspace v0.0.0
 	github.com/charmbracelet/bubbles v0.21.0
 	github.com/charmbracelet/bubbletea v1.3.10
@@ -17,12 +19,12 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/joho/godotenv v1.5.1
 	github.com/knz/bubbline v0.0.0-20251201090646-433e881e9884
+	github.com/modelcontextprotocol/go-sdk v1.8.0
+	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (
 	charm.land/lipgloss/v2 v2.1.1 // indirect
-	github.com/SmilingXinyi/agent-engine/agent v0.0.0 // indirect
-	github.com/SmilingXinyi/agent-engine/mcp-runtime v0.0.0 // indirect
 	github.com/alecthomas/chroma/v2 v2.14.0 // indirect
 	github.com/atotto/clipboard v0.1.4 // indirect
 	github.com/aymanbagabas/go-osc52/v2 v2.0.1 // indirect
@@ -47,7 +49,6 @@ require (
 	github.com/mattn/go-localereader v0.0.1 // indirect
 	github.com/mattn/go-runewidth v0.0.30 // indirect
 	github.com/microcosm-cc/bluemonday v1.0.27 // indirect
-	github.com/modelcontextprotocol/go-sdk v1.8.0 // indirect
 	github.com/muesli/ansi v0.0.0-20230316100256-276c6243b2f6 // indirect
 	github.com/muesli/cancelreader v0.2.2 // indirect
 	github.com/muesli/reflow v0.3.0 // indirect
@@ -69,7 +70,6 @@ require (
 	golang.org/x/sys v0.47.0 // indirect
 	golang.org/x/text v0.41.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
-	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
 replace github.com/SmilingXinyi/agent-engine/agent => ../agent

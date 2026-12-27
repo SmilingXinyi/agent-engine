@@ -60,7 +60,7 @@ The model reads the guide on demand and uses the session's enabled tools and app
 
 Commands default to the current directory. Place options before the directory argument. Each turn shows why it ended and how much time went to the model, tools, and user input. Model replies appear as complete messages. `[context]` shows the estimated current context and window usage. Use `/context` for a category breakdown. `[tokens]` shows provider usage excluding compression. When compression runs, `[compression]` lists its call count, duration, and provider usage. See `.agents/state/compression.ndjson` for individual calls.
 
-`[tool]` estimates the tokens in each call and result. `/context` includes tool definitions and loaded skills. The estimate is recalculated after compression. Use `--verbose` to see the system prompt when history is empty. Ctrl+C during execution keeps the conversation available for your next prompt. The latest turn has a [local diagnostic trace](../workspace/README.md) in `.agents/state/turns/latest.ndjson`. It includes plaintext authentication headers and raw bodies. Keep it private.
+`[tool]` estimates the tokens in each call and result. `/context` includes tool definitions and loaded skills. The estimate is recalculated after compression. Use `--verbose` to see the system prompt when history is empty. Ctrl+C during execution keeps the conversation available for your next prompt. The latest turn has a [local diagnostic trace](./local/README.md) in `.agents/state/turns/latest.ndjson`. It includes plaintext authentication headers and raw bodies. Keep it private.
 
 When a tool result exceeds the context window, choose `1. Yes` to summarize and continue, `2. No` to stop and keep the turn, or `3. Withdraw this turn` to remove the turn's prompts, replies and tool results from future requests and `/history`. Withdrawal preserves the audit log and leaves completed tool actions in place.
 
@@ -128,9 +128,9 @@ apiType: chat_completions
 - Use `apiKeyEnv` to name the credential variable. When omitted, the CLI checks `AGENT_LLM_TOKEN` then `AGENT_LLM_API_KEY`.
 - At startup the CLI loads `.env` from the shell's current directory, even when a workspace directory is supplied. Existing environment variables take precedence. A missing file is allowed. An unreadable file or invalid syntax stops startup.
 - `modelMaxRetries` sets the number of additional attempts for transient model failures. Set it to `0` to disable retries. Use `reasoningEffort` for reasoning effort and `providerOptions` for provider-specific settings.
-- The CLI inherits Workspace defaults, including context compression and a limit of 200 model calls per turn. Set `turnTimeoutSeconds` for a per-turn execution time limit or `disableCompression: true` to turn compression off. [Workspace defaults](../workspace/README.md#project-configuration)
+- The CLI inherits Workspace defaults, including context compression and a limit of 200 model calls per turn. Set `turnTimeoutSeconds` for a per-turn execution time limit or `disableCompression: true` to turn compression off. [Workspace defaults](./local/README.md#project-configuration)
 
-The system context includes the workspace description, `prompt.md`, root `AGENTS.md`, and skill metadata in that order. Delegation instructions follow when subagents are enabled. Reopen the workspace to load changes. File tools are scoped to the project root. Shell starts in the project root. Shell defaults to 30 seconds, subject to the time remaining in the turn. Set `builtinTools.ask_user.disabled` to `false` to enable interactive questions. [Workspace configuration](../workspace/README.md#project-configuration) · [Built-in tools](../ai-tools/README_cn.md) · [MCP configuration](../mcp-runtime/README_cn.md)
+The system context includes the workspace description, `prompt.md`, root `AGENTS.md`, and skill metadata in that order. Delegation instructions follow when subagents are enabled. Reopen the workspace to load changes. File tools are scoped to the project root. Shell starts in the project root. Shell defaults to 30 seconds, subject to the time remaining in the turn. Set `builtinTools.ask_user.disabled` to `false` to enable interactive questions. [Workspace configuration](./local/README.md#project-configuration) · [Built-in tools](../ai-tools/README_cn.md) · [MCP configuration](../mcp-runtime/README_cn.md)
 
 **Upgrading.** Convert `workspace.json`, `tools.json`, and subagent configuration files to `.yaml`. Move any legacy `systemPrompt` into `prompt.md`. Existing NDJSON history and compression checkpoints can still be loaded.
 
@@ -144,9 +144,9 @@ The system context includes the workspace description, `prompt.md`, root `AGENTS
 
 **Migration warning** Check scripts before upgrading. The old `all` prompted for every call. The new `all` skips approval, previously the behavior of `auto`. Missing or invalid risk labels also trigger Guardian. Review failures fall back to manual approval.
 
-Shell approval shows the model’s goal and the full command separately. The result line repeats the goal. Enter `y` or `yes` to approve. A denial is returned to the model as a tool result. Shell and MCP run with the CLI process's permissions. [Workspace tool boundaries](../workspace/README_cn.md#确认与资源边界)
+Shell approval shows the model’s goal and the full command separately. The result line repeats the goal. Enter `y` or `yes` to approve. A denial is returned to the model as a tool result. Shell and MCP run with the CLI process's permissions. [Workspace tool boundaries](./local/README_cn.md#确认与资源边界)
 
-One process at a time can open a workspace. Reopening after interruption retains recorded results and marks calls as unexecuted or of unknown outcome. Verify external effects before retrying a call with an unknown outcome. `/reset` retains the audit log, and files and external effects remain as they were before the reset. [NDJSON history and recovery](../workspace/README.md#durable-ndjson-history)
+One process at a time can open a workspace. Reopening after interruption retains recorded results and marks calls as unexecuted or of unknown outcome. Verify external effects before retrying a call with an unknown outcome. `/reset` retains the audit log, and files and external effects remain as they were before the reset. [NDJSON history and recovery](./local/README.md#durable-ndjson-history)
 
 ## Development and embedding
 
@@ -156,7 +156,7 @@ go test -race ./cli/... ./workspace/... ./ai-tools/...
 sh cli/scripts/install_test.sh
 ```
 
-For embedding, call `cli.Run(ctx, args, cliprot.Options{Input: input, Output: output, Signals: signals})` with `cliprot` imported from `cli/protocol`. Input and output are required. The caller registers the optional signal channel. `exec`, `rpc`, `chat`, `configure`, and `init` with a tool selection prompt own and close input. The caller owns output. Use the workspace Go API to manage sessions directly. [Workspace API](../workspace/README.md#go-api-and-tests) · [Workspace-wide tests](../README.md#development-and-releases)
+For embedding, call `cli.Run(ctx, args, cliprot.Options{Input: input, Output: output, Signals: signals})` with `cliprot` imported from `cli/protocol`. Input and output are required. The caller registers the optional signal channel. `exec`, `rpc`, `chat`, `configure`, and `init` with a tool selection prompt own and close input. The caller owns output. Use the workspace Go API to manage sessions directly. [Workspace API](./local/README.md#go-api-and-tests) · [Workspace-wide tests](../README.md#development-and-releases)
 
 ## Publishing
 

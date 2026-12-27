@@ -220,6 +220,8 @@ func (loop *Loop) runSteps(ctx context.Context, request protocol.Request, tools 
 			contextMessages = stepMessages[:len(stepMessages)-len(updates)+delivered]
 			if stepErr == nil && result.StopReason != protocol.StopMaxSteps {
 				contextMessages = append(contextMessages, result.Messages[messageStart+delivered:]...)
+			} else {
+				result.IncompleteTail = len(result.Messages) - messageStart - delivered
 			}
 		}
 		if stepErr != nil {

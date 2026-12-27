@@ -1,4 +1,5 @@
-package workspace
+// Package guardian reviews proposed tool calls using a host-provided model.
+package guardian
 
 import (
 	"context"
@@ -8,19 +9,29 @@ import (
 	"strings"
 	"time"
 
+	ai "github.com/SmilingXinyi/agent-engine/ai-sdk"
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
 	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 )
+
+// Policy binds the model-facing schema to its review method. Prepare tools
+// before starting any turns. Use separate policies for independent tool sets.
+type Policy struct {
+	riskFields map[string]string
+}
 
 const riskDescription = "Rate consequences before execution, not task difficulty. low: reads or trivial actions. medium: ordinary reversible writes, code edits and patches. high: deleting resources or data, changing system services, or other hard-to-reverse effects. Removing lines during routine editing alone is not high risk."
 
 // Decorate the model-facing schema only. The executor always receives the
 // original business arguments, including any MCP-owned risk_level property.
-func (workspace *Workspace) prepareRiskFields(tools []loopprot.Tool) error {
-	if workspace.riskFields == nil {
+func (policy *Policy) Prepare(tools []loopprot.Tool) error {
+	if policy == nil {
 		return nil
+	}
+	if policy.riskFields == nil {
+		policy.riskFields = make(map[string]string)
 	}
 	for index := range tools {
 		tool := &tools[index]
@@ -40,7 +51,7 @@ func (workspace *Workspace) prepareRiskFields(tools []loopprot.Tool) error {
 		for properties[field] != nil {
 			field = "_" + field
 		}
-		workspace.riskFields[tool.Definition.Name] = field
+		policy.riskFields[tool.Definition.Name] = field
 		properties[field], _ = json.Marshal(map[string]any{"type": "string", "enum": []string{"low", "medium", "high"}, "description": riskDescription})
 		schema["properties"], _ = json.Marshal(properties)
 		schema["required"], _ = json.Marshal(append(required, field))
@@ -73,19 +84,23 @@ Return only JSON matching the schema.`
 
 const guardianSchema = `{"type":"object","additionalProperties":false,"required":["outcome","rationale"],"properties":{"outcome":{"type":"string","enum":["allow","deny"]},"rationale":{"type":"string"}}}`
 
-func (workspace *Workspace) autoReview(ctx context.Context, info loopprot.ToolConfirmationInfo) (loopprot.ToolConfirmationDecision, error) {
+// Review returns an error when the caller must fall back to manual approval.
+func (policy *Policy) Review(ctx context.Context, info loopprot.ToolConfirmationInfo, client *ai.Client, config protocol.Config, root string, prompts []string) (loopprot.ToolConfirmationDecision, error) {
+	if policy == nil || client == nil || policy.riskFields[info.Call.Name] == "" {
+		return loopprot.ToolConfirmationDecision{}, fmt.Errorf("Guardian is not configured for %q", info.Call.Name)
+	}
 	var args map[string]json.RawMessage
 	if err := json.Unmarshal(info.Call.Arguments, &args); err != nil {
 		return loopprot.ToolConfirmationDecision{}, err
 	}
 	var level string
-	_ = json.Unmarshal(args[workspace.riskFields[info.Call.Name]], &level)
+	_ = json.Unmarshal(args[policy.riskFields[info.Call.Name]], &level)
 	if info.Call.Name != toolsprot.Shell && (level == "low" || level == "medium") && !destructiveAction(info.Call.Name, args) {
 		return loopprot.ToolConfirmationDecision{Approved: true}, nil
 	}
 	payload, err := json.Marshal(map[string]any{
-		"user_requests": workspace.turnPrompts,
-		"workspace":     workspace.root,
+		"user_requests": prompts,
+		"workspace":     root,
 		"description":   info.Definition.Description,
 		"action":        info.Call,
 	})
@@ -94,10 +109,10 @@ func (workspace *Workspace) autoReview(ctx context.Context, info loopprot.ToolCo
 	}
 	reviewCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	response, err := workspace.guardian.Generate(reviewCtx, aiprot.ModelRequest{
-		Model:           workspace.config.Model,
-		Reasoning:       workspace.config.Reasoning(),
-		ProviderOptions: workspace.config.ProviderOptions,
+	response, err := client.Generate(reviewCtx, aiprot.ModelRequest{
+		Model:           config.Model,
+		Reasoning:       config.Reasoning(),
+		ProviderOptions: config.ProviderOptions,
 		Metadata:        map[string]string{protocol.GuardianMetadataKey: info.Call.ID, aiprot.RequestIDMetadataKey: info.RequestID + "/guardian/" + info.Call.ID},
 		Messages:        []aiprot.Message{aiprot.TextMessage(aiprot.RoleSystem, guardianPrompt), aiprot.TextMessage(aiprot.RoleUser, string(payload))},
 		OutputFormat:    &aiprot.OutputFormat{Type: aiprot.OutputJSONSchema, Name: "guardian_review", Strict: true, Schema: json.RawMessage(guardianSchema)},

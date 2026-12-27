@@ -1,4 +1,4 @@
-package workspace
+package local
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 )
 
 func TestDualTurnPersistsSteeringAndSupportsSingleOverride(t *testing.T) {

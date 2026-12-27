@@ -1,4 +1,4 @@
-package workspace
+package local
 
 import (
 	_ "embed"
@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 )
 
 //go:embed model-presets.yaml

@@ -15,8 +15,8 @@ import (
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
 	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	"github.com/knz/bubbline"
 )
 
@@ -65,15 +65,15 @@ func chat(ctx context.Context, directory string, options protocol.OpenOptions, i
 	lifetime, cancelLifetime := context.WithCancel(ctx)
 	defer cancelLifetime()
 	type opened struct {
-		workspace *workspace.Workspace
+		workspace *local.Workspace
 		err       error
 	}
 	opening := make(chan opened, 1)
 	go func() {
-		instance, openErr := workspace.Open(lifetime, directory, options)
+		instance, openErr := local.Open(lifetime, directory, options)
 		opening <- opened{instance, openErr}
 	}()
-	var instance *workspace.Workspace
+	var instance *local.Workspace
 	select {
 	case result := <-opening:
 		instance, err = result.workspace, result.err
@@ -127,7 +127,7 @@ func chat(ctx context.Context, directory string, options protocol.OpenOptions, i
 }
 
 // readPrompt dispatches idle commands and returns the next message to execute.
-func (turns *chatTurns) readPrompt(ctx context.Context, instance *workspace.Workspace, prompts *chatInput, signals <-chan os.Signal) (turnPrompt, error) {
+func (turns *chatTurns) readPrompt(ctx context.Context, instance *local.Workspace, prompts *chatInput, signals <-chan os.Signal) (turnPrompt, error) {
 	for {
 		prompts.SetHistory(instance.History())
 		if turns.pickModel {

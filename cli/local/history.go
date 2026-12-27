@@ -1,4 +1,4 @@
-package workspace
+package local
 
 import (
 	"bufio"
@@ -15,8 +15,8 @@ import (
 	agentprot "github.com/SmilingXinyi/agent-engine/agent/protocol"
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	"github.com/SmilingXinyi/agent-engine/compression"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
 
 type pendingCall struct {

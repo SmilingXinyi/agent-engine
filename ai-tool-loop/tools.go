@@ -117,6 +117,7 @@ func executeTool(ctx context.Context, options protocol.RunOptions, runID, reques
 				return record, nil
 			}
 		}
+		record.ExecutionStarted = true
 		record.Result, executionErr = safeExecute(ctx, tool.Execute, append(json.RawMessage(nil), call.Arguments...))
 	} else {
 		executionErr = fmt.Errorf("unknown tool %q", call.Name)

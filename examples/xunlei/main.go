@@ -23,8 +23,8 @@ import (
 	ai "github.com/SmilingXinyi/agent-engine/ai-sdk"
 	"github.com/SmilingXinyi/agent-engine/ai-sdk/providers/openai"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local"
 	mcpruntime "github.com/SmilingXinyi/agent-engine/mcp-runtime"
-	"github.com/SmilingXinyi/agent-engine/workspace"
 )
 
 //go:embed prompt.md
@@ -98,7 +98,7 @@ func run(ctx context.Context, settings options) (err error) {
 	if err != nil {
 		return err
 	}
-	config, err := workspace.LoadMCPConfig(settings.configPath)
+	config, err := local.LoadMCPConfig(settings.configPath)
 	if err != nil {
 		return err
 	}

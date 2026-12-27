@@ -10,8 +10,8 @@ import (
 	"strings"
 
 	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	"github.com/knz/bubbline"
 )
 
@@ -29,7 +29,7 @@ func initialize(ctx context.Context, directory string, input io.ReadCloser, outp
 			return selectBuiltinTools(ctx, groups, prompts, output, signals)
 		}
 	}
-	if err := workspace.InitWithOptions(directory, options); err != nil {
+	if err := local.InitWithOptions(directory, options); err != nil {
 		return err
 	}
 	_, err := fmt.Fprintln(output, "Workspace initialized. Add .agents/state/ to your version-control ignore rules.\nExport AGENT_LLM_MODEL and AGENT_LLM_BASE_URL, then run agent-engine configure or chat.")

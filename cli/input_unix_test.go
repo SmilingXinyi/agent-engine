@@ -18,9 +18,9 @@ import (
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
 	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	cliprot "github.com/SmilingXinyi/agent-engine/cli/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 	"github.com/charmbracelet/x/term"
 	"github.com/creack/pty"
 	"github.com/knz/bubbline"
@@ -495,7 +495,7 @@ func TestTTYChatPreservesMultilineThroughAgentAndReopen(t *testing.T) {
 	if received != "/a/project/file\nplease inspect" {
 		t.Fatalf("model received %q", received)
 	}
-	reopened, err := workspace.Open(t.Context(), root, options)
+	reopened, err := local.Open(t.Context(), root, options)
 	if err != nil {
 		t.Fatal(err)
 	}

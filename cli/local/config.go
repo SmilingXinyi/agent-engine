@@ -1,4 +1,4 @@
-package workspace
+package local
 
 import (
 	"errors"
@@ -12,8 +12,8 @@ import (
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
 	aitools "github.com/SmilingXinyi/agent-engine/ai-tools"
 	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	mcpprot "github.com/SmilingXinyi/agent-engine/mcp-runtime/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
 
 const (

@@ -1,4 +1,4 @@
-package workspace
+package local
 
 import (
 	"context"
@@ -13,8 +13,8 @@ import (
 	ai "github.com/SmilingXinyi/agent-engine/ai-sdk"
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	mcpprot "github.com/SmilingXinyi/agent-engine/mcp-runtime/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 	"gopkg.in/yaml.v3"
 )
 

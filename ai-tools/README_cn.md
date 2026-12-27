@@ -62,7 +62,7 @@ Shell 的 `Dir` 是初始工作目录，并不限制命令的文件访问范围�
 
 ### 子 Agent 工具
 
-调用方通过 `subagent.NewTool` 注入 Agent、工具名称、描述、请求模板和超时。工具接收 `task` 和可选 `context`，每次从空历史同步执行一次。结果正文包含状态和最多 2 KiB 的内容，元数据包含 `subagent_run_id` 和 `subagent_usage`。审批与工具权限通过请求模板传入。Workspace 的目录配置见 [子 Agent 配置](../workspace/README_cn.md#子-agent-配置)。
+调用方通过 `subagent.NewTool` 注入 Agent、工具名称、描述、请求模板和超时。工具接收 `task` 和可选 `context`，每次从空历史同步执行一次。结果正文包含状态和最多 2 KiB 的内容，元数据包含 `subagent_run_id` 和 `subagent_usage`。审批与工具权限通过请求模板传入。Workspace 的目录配置见 [子 Agent 配置](../cli/local/README_cn.md#子-agent-配置)。
 
 ## JSON 配置与组装
 

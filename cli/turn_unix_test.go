@@ -17,8 +17,8 @@ import (
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
 	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	"github.com/charmbracelet/x/term"
 )
 
@@ -224,7 +224,7 @@ func TestTTYChatDualQueuesAndSteersAcrossToolPrompts(t *testing.T) {
 	options.AskUser = func(context.Context, toolsprot.UserQuestion) (string, error) {
 		return "", errors.New("unexpected ask_user during reopen")
 	}
-	reopened, err := workspace.Open(t.Context(), root, options)
+	reopened, err := local.Open(t.Context(), root, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +301,7 @@ func TestTTYChatDualPausesQueueAndLetsUserResendSteering(t *testing.T) {
 	if len(requests) != 0 {
 		t.Fatalf("exit dispatched another prompt: %+v", <-requests)
 	}
-	reopened, err := workspace.Open(t.Context(), root, options)
+	reopened, err := local.Open(t.Context(), root, options)
 	if err != nil {
 		t.Fatal(err)
 	}

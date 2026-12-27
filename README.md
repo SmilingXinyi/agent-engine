@@ -34,12 +34,13 @@ Pipe a prompt into `agent-engine exec --json` for one turn. The TypeScript and P
 
 ## Architecture
 
-`cli → workspace → agent → ai-tool-loop → ai-sdk`. Workspace manages configuration, resources, and history. Agent assembles the context, and the tool loop drives model and tool execution.
+`cli → workspace → agent → ai-tool-loop → ai-sdk`. The host supplies configuration, resources and conversation state. Agent assembles the context, and the tool loop drives model and tool execution.
 
 | Module | Responsibility |
 | --- | --- |
 | [cli](./cli/README.md) | Commands, terminal interaction, and approvals |
-| [workspace](./workspace/README.md) | Project configuration, MCP and Skills assembly, and NDJSON history |
+| [workspace](./workspace/README.md) | Embedded runtime with explicit conversation state. See the [HTTP example](./examples/workspace-http/README.md) |
+| [cli/local](./cli/local/README.md) | Project configuration, MCP and Skills assembly, and NDJSON history |
 | [agent](./agent/README_cn.md) | Prompt and conversation context assembly |
 | [ai-tool-loop](./ai-tool-loop/README_cn.md) | Model and tool execution with lifecycle hooks and records |
 | [ai-sdk](./ai-sdk/README.md) | Model requests, streaming, and provider adapters |

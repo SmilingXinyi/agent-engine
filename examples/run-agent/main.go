@@ -22,9 +22,9 @@ import (
 	"github.com/SmilingXinyi/agent-engine/ai-sdk/providers/openai"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
 	"github.com/SmilingXinyi/agent-engine/cli"
+	"github.com/SmilingXinyi/agent-engine/cli/local"
 	cliprot "github.com/SmilingXinyi/agent-engine/cli/protocol"
 	mcpruntime "github.com/SmilingXinyi/agent-engine/mcp-runtime"
-	"github.com/SmilingXinyi/agent-engine/workspace"
 )
 
 func main() {
@@ -105,7 +105,7 @@ func run(promptPath, configPath, envPath, skillsPath string, maxSteps int, timeo
 			systemPrompt += "\n\n" + agentskill.BuildListing(skills)
 		}
 	}
-	config, err := workspace.LoadMCPConfig(configPath)
+	config, err := local.LoadMCPConfig(configPath)
 	if err != nil {
 		return err
 	}

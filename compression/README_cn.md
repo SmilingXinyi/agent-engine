@@ -12,7 +12,7 @@ compression:
   maxRecentRounds: 8
 ~~~
 
-上面列出 Workspace 的通用默认值，通常无需写入项目配置。匹配内置模型预设且省略 `compression` 时，Workspace 使用该模型的窗口预算。可按模型容量调整 `contextWindow`，或者设成更小的本地预算。显式配置 `compression` 对象时，省略 `contextWindow` 或将其设为 0 会只按历史轮数触发摘要。可选的 `summaryModel` 默认使用会话模型，两者使用同一 provider。可用 `summaryProviderOptions` 为摘要指定 provider 参数。普通请求如显式设置 `store`，摘要请求使用相同值。[内置模型预设](../workspace/model-presets.yaml)
+上面列出 Workspace 的通用默认值，通常无需写入项目配置。匹配内置模型预设且省略 `compression` 时，Workspace 使用该模型的窗口预算。可按模型容量调整 `contextWindow`，或者设成更小的本地预算。显式配置 `compression` 对象时，省略 `contextWindow` 或将其设为 0 会只按历史轮数触发摘要。可选的 `summaryModel` 默认使用会话模型，两者使用同一 provider。可用 `summaryProviderOptions` 为摘要指定 provider 参数。普通请求如显式设置 `store`，摘要请求使用相同值。[内置模型预设](../cli/local/model-presets.yaml)
 
 历史摘要、工具结果摘要及其重试均独立请求关闭 Thinking，不继承主会话的推理强度。`summaryProviderOptions` 中的 `thinking`、`enable_thinking` 和 `chat_template_kwargs.enable_thinking` 会强制设为关闭。未指定摘要模型和开关时，会沿用主请求的开关类型，并将值设为关闭。未识别到开关时，Qwen 默认使用 `chat_template_kwargs.enable_thinking: false`，GPT 系列按模型选择推理参数，其他模型默认使用 `thinking: {type: disabled}`。上游需要支持相应开关。可通过 `.agents/state/compression.ndjson` 查看每次调用实际返回的用量。
 

@@ -1,4 +1,4 @@
-package workspace
+package local
 
 import (
 	"bytes"
@@ -14,7 +14,7 @@ import (
 	agentprot "github.com/SmilingXinyi/agent-engine/agent/protocol"
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 )
 
 func seedInterrupted(t *testing.T, root string, started bool) {

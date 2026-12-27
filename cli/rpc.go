@@ -13,9 +13,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/SmilingXinyi/agent-engine/cli/local"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	wire "github.com/SmilingXinyi/agent-engine/cli/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
 
 // The session loop owns stdout, request routing and lifecycle. Only the turn
@@ -23,7 +23,7 @@ import (
 type rpcSession struct {
 	directory  string
 	output     *json.Encoder
-	instance   *workspace.Workspace
+	instance   *local.Workspace
 	outgoing   chan rpcUpdate
 	finished   chan wire.TurnResult
 	activeID   any
@@ -228,7 +228,7 @@ func (s *rpcSession) initialize(ctx context.Context, msg wire.RPCMessage) error 
 	if params.AskUser {
 		options.AskUser = s.ask
 	}
-	instance, err := workspace.Open(ctx, s.directory, options)
+	instance, err := local.Open(ctx, s.directory, options)
 	if err != nil {
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return s.fail(msg.ID, -32002, "workspace busy")

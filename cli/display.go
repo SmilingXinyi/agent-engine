@@ -16,9 +16,9 @@ import (
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
 	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	"github.com/SmilingXinyi/agent-engine/compression"
 	compressionprot "github.com/SmilingXinyi/agent-engine/compression/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 	"github.com/knz/bubbline"
 )
 

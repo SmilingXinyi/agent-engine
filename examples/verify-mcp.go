@@ -11,8 +11,8 @@ import (
 
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local"
 	mcpruntime "github.com/SmilingXinyi/agent-engine/mcp-runtime"
-	"github.com/SmilingXinyi/agent-engine/workspace"
 )
 
 func main() {
@@ -26,7 +26,7 @@ func main() {
 }
 
 func verify(configPath, device string) (err error) {
-	config, err := workspace.LoadMCPConfig(configPath)
+	config, err := local.LoadMCPConfig(configPath)
 	if err != nil {
 		return err
 	}

@@ -60,7 +60,7 @@ agent-engine chat
 
 目录默认为当前目录。选项放在目录参数前。每轮会显示停止原因、模型与工具耗时、等待用户耗时及 token 用量。模型回复以完整消息显示。`[context]` 显示当前有效上下文的估算和窗口使用率，`/context` 显示分类占比。`[tokens]` 显示本轮除压缩外的供应商用量。发生压缩时，`[compression]` 单列调用次数、耗时和供应商用量。逐次记录见 `.agents/state/compression.ndjson`。
 
-`[tool]` 分别估算每次调用和结果的 token 数，`/context` 单列工具定义与已加载 Skill 的估算值。压缩后基于保留的上下文重新计算。使用 `--verbose` 可在无历史时查看系统提示词。执行中按 Ctrl+C 取消后可直接发送下一条消息继续。最新一轮的[诊断记录](../workspace/README_cn.md#ndjson-与中断恢复)保存在 `.agents/state/turns/latest.ndjson`，包含明文认证头和原始请求、响应。
+`[tool]` 分别估算每次调用和结果的 token 数，`/context` 单列工具定义与已加载 Skill 的估算值。压缩后基于保留的上下文重新计算。使用 `--verbose` 可在无历史时查看系统提示词。执行中按 Ctrl+C 取消后可直接发送下一条消息继续。最新一轮的[诊断记录](./local/README_cn.md#ndjson-与中断恢复)保存在 `.agents/state/turns/latest.ndjson`，包含明文认证头和原始请求、响应。
 
 工具结果超出上下文窗口时，选 `1. Yes` 压缩并继续，选 `2. No` 停止并保留本轮，选 `3. Withdraw this turn` 撤回整轮。撤回后，后续请求和 `/history` 都不再包含本轮输入、回复和工具结果。审计日志仍保留，已执行的工具操作不会回滚。
 
@@ -128,9 +128,9 @@ apiType: chat_completions
 - 凭据可通过 `apiKeyEnv` 指定环境变量名。省略该字段时依次读取 `AGENT_LLM_TOKEN` 和 `AGENT_LLM_API_KEY`。
 - CLI 启动时从 Shell 的当前目录加载 `.env`，传入工作区目录参数时也一样。已有环境变量优先。`.env` 缺失时照常启动，文件无法读取或语法错误时会报错退出。
 - `modelMaxRetries` 是暂时性模型请求失败后的追加尝试次数，设为 `0` 关闭重试。推理强度和供应商原生参数分别用 `reasoningEffort` 与 `providerOptions`。
-- CLI 继承 Workspace 的运行默认值，单轮最多 200 次模型调用，默认不设单轮执行时限。可用 `turnTimeoutSeconds` 设置时限，或用 `disableCompression: true` 关闭默认启用的上下文压缩。 [Workspace 默认值](../workspace/README_cn.md#目录与配置)
+- CLI 继承 Workspace 的运行默认值，单轮最多 200 次模型调用，默认不设单轮执行时限。可用 `turnTimeoutSeconds` 设置时限，或用 `disableCompression: true` 关闭默认启用的上下文压缩。 [Workspace 默认值](./local/README_cn.md#目录与配置)
 
-系统上下文按顺序包含工作区说明、`prompt.md`、项目根目录的 `AGENTS.md` 和 Skill 元数据。启用子代理时再附加委派说明。修改后重新打开会话以加载配置。文件工具在项目根目录内操作，Shell 从项目根目录启动。Shell 默认单次 30 秒，有效时限受当前轮剩余时间约束。将 `builtinTools.ask_user.disabled` 设为 `false` 可启用交互式提问。 [Workspace 配置](../workspace/README_cn.md#目录与配置) · [内置工具](../ai-tools/README_cn.md) · [MCP 配置](../mcp-runtime/README_cn.md)
+系统上下文按顺序包含工作区说明、`prompt.md`、项目根目录的 `AGENTS.md` 和 Skill 元数据。启用子代理时再附加委派说明。修改后重新打开会话以加载配置。文件工具在项目根目录内操作，Shell 从项目根目录启动。Shell 默认单次 30 秒，有效时限受当前轮剩余时间约束。将 `builtinTools.ask_user.disabled` 设为 `false` 可启用交互式提问。 [Workspace 配置](./local/README_cn.md#目录与配置) · [内置工具](../ai-tools/README_cn.md) · [MCP 配置](../mcp-runtime/README_cn.md)
 
 **升级配置。** 将 `workspace.json`、`tools.json` 及子代理配置转换成对应的 `.yaml` 文件。旧的 `systemPrompt` 文字移入 `prompt.md`。已有 NDJSON 历史和压缩检查点可继续读取。
 
@@ -144,9 +144,9 @@ apiType: chat_completions
 
 **升级提醒** 旧版 `all` 逐次确认，新版 `all` 免审批。升级前请检查脚本。旧版 `auto` 的免审批行为已移到 `all`。风险等级缺失或无效也会触发 Guardian。审查不可用时回退到人工确认。
 
-Shell 审批会分别显示模型提供的目标和待执行的完整命令，目标也会出现在结果行。输入 `y` 或 `yes` 批准。拒绝会作为工具结果反馈给模型。Shell 和 MCP 以 CLI 进程的权限运行。 [工具的执行范围](../workspace/README_cn.md#确认与资源边界)
+Shell 审批会分别显示模型提供的目标和待执行的完整命令，目标也会出现在结果行。输入 `y` 或 `yes` 批准。拒绝会作为工具结果反馈给模型。Shell 和 MCP 以 CLI 进程的权限运行。 [工具的执行范围](./local/README_cn.md#确认与资源边界)
 
-同一工作区一次只能由一个进程打开。意外退出后，重开会保留已记录的结果，并标记未执行或结果未知的调用。若结果未知，请先核实外部操作的状态再重试。`/reset` 保留审计记录，文件和外部操作不会回滚。 [NDJSON 与中断恢复](../workspace/README_cn.md#ndjson-与中断恢复)
+同一工作区一次只能由一个进程打开。意外退出后，重开会保留已记录的结果，并标记未执行或结果未知的调用。若结果未知，请先核实外部操作的状态再重试。`/reset` 保留审计记录，文件和外部操作不会回滚。 [NDJSON 与中断恢复](./local/README_cn.md#ndjson-与中断恢复)
 
 ## 开发与嵌入
 
@@ -156,7 +156,7 @@ go test -race ./cli/... ./workspace/... ./ai-tools/...
 sh cli/scripts/install_test.sh
 ```
 
-嵌入 CLI 时，调用 `cli.Run(ctx, args, cliprot.Options{Input: input, Output: output, Signals: signals})`，其中 `cliprot` 是 `cli/protocol`。输入和输出必填，信号通道由调用方注册。`exec`、`rpc`、`chat`、`configure` 以及显示工具选择提示的 `init` 会接管并关闭输入。输出由调用方管理。需要直接管理会话时使用 Workspace Go API。 [Workspace Go API](../workspace/README_cn.md#go-api-与验证) · [全工作区测试](../README_cn.md#开发与发布)
+嵌入 CLI 时，调用 `cli.Run(ctx, args, cliprot.Options{Input: input, Output: output, Signals: signals})`，其中 `cliprot` 是 `cli/protocol`。输入和输出必填，信号通道由调用方注册。`exec`、`rpc`、`chat`、`configure` 以及显示工具选择提示的 `init` 会接管并关闭输入。输出由调用方管理。需要直接管理会话时使用 Workspace Go API。 [Workspace Go API](./local/README_cn.md#go-api-与验证) · [全工作区测试](../README_cn.md#开发与发布)
 
 ## 发布流程
 

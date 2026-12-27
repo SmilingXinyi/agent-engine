@@ -68,7 +68,7 @@ func (request Request) ModelCall(messages []aiprot.Message, runID, requestID str
 // messages when limiting conversation history for an active turn.
 func (request Request) ModelCallWithProtectedTail(messages []aiprot.Message, runID, requestID string, step, protectedTail int) aiprot.ModelRequest {
 	if request.Options.Compression == nil {
-		messages = recentRounds(messages, request.Options.MaxHistoryRounds, protectedTail)
+		messages = RecentRounds(messages, request.Options.MaxHistoryRounds, protectedTail)
 	}
 	modelRequest := request.modelRequest(messages).Clone()
 	if modelRequest.Metadata == nil {
@@ -80,10 +80,10 @@ func (request Request) ModelCallWithProtectedTail(messages []aiprot.Message, run
 	return modelRequest
 }
 
-// Preserve complete assistant/tool batches and all system messages. Leading
+// RecentRounds preserves complete assistant/tool batches and all system messages. Leading
 // input belongs to the next assistant reply; consecutive assistant replies are
 // separate rounds during autonomous tool execution.
-func recentRounds(messages []aiprot.Message, limit, protectedTail int) []aiprot.Message {
+func RecentRounds(messages []aiprot.Message, limit, protectedTail int) []aiprot.Message {
 	if limit <= 0 {
 		limit = DefaultMaxHistoryRounds
 	}

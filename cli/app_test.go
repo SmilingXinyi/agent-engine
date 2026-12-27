@@ -22,10 +22,10 @@ import (
 	agentskill "github.com/SmilingXinyi/agent-engine/agent-skill"
 	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
+	"github.com/SmilingXinyi/agent-engine/cli/local"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	cliprot "github.com/SmilingXinyi/agent-engine/cli/protocol"
 	compressionprot "github.com/SmilingXinyi/agent-engine/compression/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
 
 type cliProvider func(context.Context, aiprot.ModelRequest) (aiprot.ModelResponse, error)
@@ -38,7 +38,7 @@ func (provider cliProvider) Generate(ctx context.Context, request aiprot.ModelRe
 func project(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	if err := workspace.Init(root); err != nil {
+	if err := local.Init(root); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, ".agents/workspace.yaml"), []byte("{\"model\":\"test\"}"), 0600); err != nil {
@@ -243,7 +243,7 @@ func TestChatRejectsDuplicateConfigSkill(t *testing.T) {
 	}
 	// The host chooses which built-ins to supply. The same project opens
 	// without a name conflict outside the CLI.
-	instance, err := workspace.Open(t.Context(), root, options)
+	instance, err := local.Open(t.Context(), root, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestChatConfirmationHistoryAndReset(t *testing.T) {
 		!strings.Contains(output.String(), "tokens ~") || !strings.Contains(output.String(), "[context] estimated") || strings.Contains(output.String(), "[system]") {
 		t.Fatal(output.String())
 	}
-	reopened, err := workspace.Open(t.Context(), root, options)
+	reopened, err := local.Open(t.Context(), root, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -531,7 +531,7 @@ func TestEOFOrIdleInterruptClosesWorkspace(t *testing.T) {
 			t.Fatal("chat did not exit")
 		}
 		writer.Close()
-		instance, err := workspace.Open(t.Context(), root, options)
+		instance, err := local.Open(t.Context(), root, options)
 		if err != nil {
 			t.Fatal("workspace lock leaked", err)
 		}
@@ -560,7 +560,7 @@ func TestRunChatLifecycle(t *testing.T) {
 	if !input.closed || !strings.Contains(output.String(), "[thinking]\n  │ Choose a greeting\nhello from model") || !strings.Contains(output.String(), "[run] model reply ended") {
 		t.Fatalf("closed=%t output=%s", input.closed, output.String())
 	}
-	instance, err := workspace.Open(t.Context(), root, protocol.OpenOptions{})
+	instance, err := local.Open(t.Context(), root, protocol.OpenOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -587,7 +587,7 @@ func TestRunValidatesStreams(t *testing.T) {
 
 func TestContinueReplaysHistoryWithoutModelRequest(t *testing.T) {
 	root := project(t)
-	session, err := workspace.Open(t.Context(), root, protocol.OpenOptions{
+	session, err := local.Open(t.Context(), root, protocol.OpenOptions{
 		Provider: cliProvider(func(context.Context, aiprot.ModelRequest) (aiprot.ModelResponse, error) {
 			return aiprot.ModelResponse{Message: aiprot.Message{Role: aiprot.RoleAssistant, Parts: []aiprot.ContentPart{
 				{Type: aiprot.ContentReasoning, Text: "saved reasoning"},

@@ -1,4 +1,4 @@
-package workspace
+package local
 
 import (
 	"errors"
@@ -16,8 +16,8 @@ import (
 	loopprot "github.com/SmilingXinyi/agent-engine/ai-tool-loop/protocol"
 	toolsprot "github.com/SmilingXinyi/agent-engine/ai-tools/protocol"
 	"github.com/SmilingXinyi/agent-engine/ai-tools/subagent"
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	compressionprot "github.com/SmilingXinyi/agent-engine/compression/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
 
 const (
@@ -169,7 +169,7 @@ func (workspace *Workspace) registerSubagents(provider aiprot.Provider, roles []
 	}))
 	workspace.subagents = make(map[string]bool, len(roles))
 	for _, role := range roles {
-		if err := workspace.prepareRiskFields(role.request.Tools); err != nil {
+		if err := workspace.policy.Prepare(role.request.Tools); err != nil {
 			return err
 		}
 		role.request.Options.ConfirmTool = workspace.confirm

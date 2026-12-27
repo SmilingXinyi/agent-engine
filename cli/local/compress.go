@@ -1,12 +1,12 @@
-package workspace
+package local
 
 import (
 	"context"
 	"fmt"
 
-	aiprot "github.com/SmilingXinyi/agent-engine/ai-sdk/protocol"
-	"github.com/SmilingXinyi/agent-engine/compression"
 	compressionprot "github.com/SmilingXinyi/agent-engine/compression/protocol"
+	engine "github.com/SmilingXinyi/agent-engine/workspace"
+	runtimeprot "github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
 
 // Compress summarizes the saved model context immediately. The audit history
@@ -59,7 +59,7 @@ func (workspace *Workspace) Compress(ctx context.Context, model string) (report 
 	messages := workspace.modelHistory()
 	suffix := workspace.history.snapshotAfter(run.messageCount)
 	messages = messages[:len(messages)-len(suffix)]
-	messages = append([]aiprot.Message{aiprot.TextMessage(aiprot.RoleSystem, workspace.system)}, messages...)
+
 	runCtx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(workspace.lifetime, cancel)
 	done := make(chan struct{})
@@ -74,22 +74,18 @@ func (workspace *Workspace) Compress(ctx context.Context, model string) (report 
 		workspace.mu.Unlock()
 	}()
 
-	// An explicit request summarizes all completed rounds.
-	keep := 0
-	config.KeepRecentRounds, config.MaxRecentRounds = &keep, 0
-	compressor, err := compression.New(config, workspace.client.Generate)
+	settings := workspace.runtimeConfig(model)
+	settings.Compression = &config
+	runtime, err := engine.New(runtimeprot.Options{Config: settings, Provider: workspace.provider, ModelHooks: workspace.modelHooks})
 	if err != nil {
 		return report, err
 	}
-	report, err = compressor.Compact(runCtx, compressionprot.Request{
-		Model: model, Messages: messages, ForceSummary: true,
-		ProviderOptions: workspace.config.ProviderOptions,
-	})
+	state, report, err := runtime.Compress(runCtx, runtimeprot.State{Messages: messages})
 	if err != nil || report.SummarizedRounds == 0 {
 		return report, err
 	}
 	if err := runCtx.Err(); err != nil {
 		return report, err
 	}
-	return report, workspace.saveCheckpoint(sequence, run.runID, report.Messages)
+	return report, workspace.saveCheckpoint(sequence, run.runID, state.Messages)
 }

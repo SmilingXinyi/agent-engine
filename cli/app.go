@@ -10,8 +10,8 @@ import (
 	"io"
 	"sync"
 
+	"github.com/SmilingXinyi/agent-engine/cli/local/protocol"
 	cliprot "github.com/SmilingXinyi/agent-engine/cli/protocol"
-	"github.com/SmilingXinyi/agent-engine/workspace/protocol"
 )
 
 type lockedWriter struct {
